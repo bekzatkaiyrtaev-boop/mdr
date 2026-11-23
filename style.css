@@ -343,3 +343,4 @@ table.assignments-table textarea.asgNote:hover,table.assignments-table textarea.
 
 #materialsRoot .muted{color:var(--muted);}
 #materialsRoot table td{padding:4px 8px;border-bottom:1px solid var(--border);font-size:13px;}
+.mAlbumMarker[data-dup]{color:var(--red) !important;outline:1px solid var(--red);border-radius:4px;}

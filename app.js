@@ -594,7 +594,7 @@ function renderStandaloneVolumeDetail(){
               <input type="text" class="text-like mAlbumNameEn lang-en" data-pdid="${pd.id}" value="${esc(d ? (d.name_en||'') : '')}" placeholder="name (en)" style="display:block;width:100%;font-size:12px;color:var(--muted);">
               ` : `${(d && (d.name_ru || d.name_en)) ? esc(t(d.name_ru, d.name_en)) : `<span style="opacity:.6;">раздел не выбран</span>`}`}
             </td>
-            <td><input type="text" class="text-like mAlbumMarker" data-pdid="${pd.id}" value="${esc(pd.marker || defaultMarkerForVolumeAlbum(v.id, pd.id))}" placeholder="шифр" ${canEditRow?'':'disabled'} style="width:100%;font-weight:600;"></td>
+            <td><input type="text" class="text-like mAlbumMarker" data-pdid="${pd.id}" value="${esc(pd.marker || defaultMarkerForVolumeAlbum(v.id, pd.id))}" placeholder="шифр" ${canEditRow?'':'disabled'}${markerDupAttrs(pd)} style="width:100%;font-weight:600;"></td>
             <td>${responsibleCellHtml(pd, d, canEditRow)}</td>
             <td style="white-space:nowrap;">
               ${canEditRow ? `
@@ -735,7 +735,7 @@ function renderSectionsDetail(){
               <input type="text" class="text-like mAlbumNameEn lang-en" data-pdid="${pd.id}" value="${esc(d ? (d.name_en||'') : '')}" placeholder="name (en)" style="display:block;width:100%;font-size:12px;color:var(--muted);">
               ` : `${(d && (d.name_ru || d.name_en)) ? esc(t(d.name_ru, d.name_en)) : `<span style="opacity:.6;">раздел не выбран</span>`}`}
             </td>
-            <td><input type="text" class="text-like mAlbumMarker" data-pdid="${pd.id}" value="${esc(pd.marker || defaultMarkerForAlbum(p.id, pd.id))}" placeholder="шифр" ${canEditRow?'':'disabled'} style="width:100%;font-weight:600;"></td>
+            <td><input type="text" class="text-like mAlbumMarker" data-pdid="${pd.id}" value="${esc(pd.marker || defaultMarkerForAlbum(p.id, pd.id))}" placeholder="шифр" ${canEditRow?'':'disabled'}${markerDupAttrs(pd)} style="width:100%;font-weight:600;"></td>
             <td>${responsibleCellHtml(pd, d, canEditRow)}</td>
             <td style="white-space:nowrap;">
               ${canEditRow ? `
@@ -805,9 +805,20 @@ function bindAlbumEditEvents(){
   document.querySelectorAll('.mAlbumMarker').forEach(el => el.addEventListener('change', async () => {
     const pdid = el.dataset.pdid;
     const marker = el.value.trim() || null;
-    await dbWrite(sb.from('position_disciplines').update({ marker }).eq('id', pdid));
     const pdLink = positionDisciplines.find(x => x.id === pdid);
+    const other = pdLink && marker ? duplicateMarkerOwner(pdLink, marker) : null;
+    if (other){
+      const od = disciplines.find(x => x.code === other.discipline_code);
+      alert('Шифр альбома «' + marker + '» уже используется' + (od ? ' в разделе «' + t(od.name_ru, od.name_en) + '»' : '')
+        + '. В пределах одной позиции (или отдельного тома) шифры альбомов не должны повторяться — введите другой шифр.');
+      el.value = albumMarker(pdLink);
+      return;
+    }
+    const othersMarkers = () => pdLink ? albumsSharingMarkers(pdLink).filter(x => x.id !== pdid).map(x => albumMarker(x)).join('|') : '';
+    const before = othersMarkers();
+    await dbWrite(sb.from('position_disciplines').update({ marker }).eq('id', pdid));
     if (pdLink) pdLink.marker = marker;
+    if (othersMarkers() !== before) renderTab(activeTab); // у других альбомов поменялся шифр по умолчанию
   }));
 
   document.querySelectorAll('.mAlbumResponsible').forEach(el => el.addEventListener('change', async () => {
@@ -1741,10 +1752,42 @@ function defaultMarkerForAlbum(positionId, albumId){
   const sameCode = positionDisciplines
     .filter(pd => pd.position_id === positionId && pd.discipline_code === pdSelf.discipline_code)
     .sort((a,b) => a.sort_order - b.sort_order);
-  const idx = sameCode.findIndex(x => x.id === albumId) + 1;
   // шифр строится от кода раздела (задаётся в "Проекте"), а не от аббревиатуры названия —
   // иначе шифр мог не совпадать с кодом, если аббревиатура названия отличается от кода
-  return (d.code || abbreviateName(d.name_ru)) + (idx || 1);
+  return uniqueDefaultMarker(d, sameCode, albumId, positionDisciplines.filter(pd => pd.position_id === positionId));
+}
+// шифры альбомов не должны повторяться в пределах позиции (или отдельного тома): номера по умолчанию
+// пропускают шифры, которые пользователь уже задал вручную (без таких повторов результат тот же — КЖ1, КЖ2…)
+function markerKey(m){ return (m || '').trim().toLowerCase(); }
+function uniqueDefaultMarker(d, sameCode, albumId, scope){
+  const base = d.code || abbreviateName(d.name_ru);
+  const taken = new Set(scope.filter(x => x.marker).map(x => markerKey(x.marker)));
+  let result = '';
+  sameCode.forEach((pd, i) => {
+    if (pd.marker && pd.id !== albumId) return; // у этого альбома ручной шифр — он уже в taken
+    let n = i + 1;
+    while (taken.has(markerKey(base + n))) n++;
+    taken.add(markerKey(base + n));
+    if (pd.id === albumId) result = base + n;
+  });
+  return result || (base + 1);
+}
+// альбомы, у которых шифры должны быть разными: все альбомы той же позиции или того же отдельного тома
+function albumsSharingMarkers(pd){
+  return positionDisciplines.filter(x => pd.position_id ? x.position_id === pd.position_id : (pd.volume_id && x.volume_id === pd.volume_id));
+}
+function albumMarker(pd){
+  return pd.marker || (pd.position_id ? defaultMarkerForAlbum(pd.position_id, pd.id) : defaultMarkerForVolumeAlbum(pd.volume_id, pd.id));
+}
+// другой альбом с тем же шифром (без учёта регистра и пробелов по краям) или null
+function duplicateMarkerOwner(pd, marker){
+  const key = markerKey(marker);
+  if (!key) return null;
+  return albumsSharingMarkers(pd).find(x => x.id !== pd.id && markerKey(albumMarker(x)) === key) || null;
+}
+// подсветка шифра, который уже повторяется (например, остался от прошлых правок)
+function markerDupAttrs(pd){
+  return duplicateMarkerOwner(pd, albumMarker(pd)) ? ' data-dup="1" title="Этот шифр повторяется у другого альбома этой позиции — измените его"' : '';
 }
 // обозначение листа = Номер договора-Номер по ГП(или 00, если без позиции)-Шифр альбома
 function computeDesignation(positionId, marker){
@@ -1786,9 +1829,8 @@ function defaultMarkerForVolumeAlbum(volumeId, albumId){
   const sameCode = positionDisciplines
     .filter(pd => pd.volume_id === volumeId && pd.discipline_code === pdSelf.discipline_code)
     .sort((a,b) => a.sort_order - b.sort_order);
-  const idx = sameCode.findIndex(x => x.id === albumId) + 1;
   // шифр строится от кода раздела (задаётся в "Проекте"), а не от аббревиатуры названия
-  return (d.code || abbreviateName(d.name_ru)) + (idx || 1);
+  return uniqueDefaultMarker(d, sameCode, albumId, positionDisciplines.filter(pd => pd.volume_id === volumeId));
 }
 // тома, в которые НЕ вкладываются позиции по ГП — кандидаты для "Отдельных томов"
 // (см. "Позиции по ГП"); обычно это 4 из 5 стандартных томов, кроме "Основные комплекты..."
