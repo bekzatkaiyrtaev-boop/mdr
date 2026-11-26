@@ -21,6 +21,13 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
 .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:16px;}
 #mdrPrintable.card{overflow:visible;} /* иначе выпадающий список подсказок раздела обрезается краем карточки */
 .card-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);}
+/* сворачиваемые карточки (<details> с <summary class="card-header">), напр. «Инженеры»/«Наблюдатели»
+   во вкладке «Пользователи»: у свёрнутой карточки нижняя линия заголовка не нужна */
+summary.card-header{cursor:pointer;list-style:none;user-select:none;}
+summary.card-header::-webkit-details-marker{display:none;}
+details:not([open]) > summary.card-header{border-bottom:none;}
+.details-arrow{display:inline-block;margin-right:8px;font-size:10px;color:var(--accent);transition:transform .15s ease;}
+details[open] > summary.card-header .details-arrow{transform:rotate(90deg);}
 .card-header .title{font-weight:600;font-size:14px;}
 .card-body{padding:16px;}
 

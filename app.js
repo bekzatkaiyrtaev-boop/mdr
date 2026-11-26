@@ -2543,56 +2543,101 @@ function filledStatsByEmployeeName(){
   });
   return stats;
 }
+// Раскрыты ли сворачиваемые разделы «Инженеры» / «Наблюдатели». Хранится вне разметки: вкладка
+// перерисовывается целиком после каждой правки (имя, роль, добавление), и без этого раздел
+// сам бы захлопывался прямо под руками
+let usersSectionOpen = { engineer: true, viewer: false };
+
+// в какой блок вкладки попадает сотрудник: руководство (админ/ГИП/помощник) — основной список,
+// инженеры и наблюдатели — свои сворачиваемые разделы (неизвестную роль считаем инженером,
+// как и раньше в sortedEmployeesByRole)
+function usersGroupOf(e){
+  if (isAdminEmail(e.email)) return 'staff';
+  if (e.role === 'gip' || e.role === 'gip_assistant') return 'staff';
+  return e.role === 'viewer' ? 'viewer' : 'engineer';
+}
+function userRowHtml(e, codes, filled){
+  const registered = allProfiles.some(p => (p.email||'').toLowerCase() === (e.email||'').toLowerCase());
+  const empCodes = [...(codes[e.id] || [])];
+  const isAdmin = isAdminEmail(e.email);
+  const st = filled.get((e.full_name || '').trim().toLowerCase());
+  return `
+  <tr data-id="${e.id}">
+    <td>
+      <input type="text" class="text-like eName" data-id="${e.id}" value="${esc(e.full_name||'')}" placeholder="ФИО" style="width:100%;">
+      <select class="eGender" data-id="${e.id}" title="Пол — только чтобы раскрасить иконку в списке чата" style="width:auto;font-size:11px;margin-top:2px;">
+        <option value="" ${!e.gender ? 'selected' : ''}>Пол: —</option>
+        <option value="m" ${e.gender === 'm' ? 'selected' : ''}>Пол: М</option>
+        <option value="f" ${e.gender === 'f' ? 'selected' : ''}>Пол: Ж</option>
+      </select>
+    </td>
+    <td><input type="email" class="text-like eEmail" data-id="${e.id}" value="${esc(e.email||'')}" placeholder="email" style="width:100%;"></td>
+    <td class="muted" style="font-size:12px;">${empCodes.length ? esc(empCodes.join(', ')) : ''}</td>
+    <td>
+      ${isAdmin
+        ? `<span style="color:var(--accent);font-weight:700;" title="Закреплённый администратор — роль нельзя изменить">Администратор</span>`
+        : `<select class="eRole" data-id="${e.id}">
+            ${Object.entries(ROLE_LABELS).map(([k,v]) => `<option value="${k}" ${e.role===k?'selected':''}>${v}</option>`).join('')}
+          </select>`}
+      ${!registered ? `<div class="muted" style="font-size:11px;margin-top:2px;">ещё не зарегистрирован</div>` : ''}
+    </td>
+    <td style="font-size:12px;">${st ? `<b>${st.albums}</b> / <b>${st.sheets}</b>` : '<span class="muted">—</span>'}</td>
+    <td>${isAdmin ? '' : `<button class="icon-btn btn-del-employee" data-id="${e.id}" title="Удалить сотрудника">✕</button>`}</td>
+  </tr>`;
+}
+function usersTableHtml(list, codes, filled, emptyText){
+  return `
+  <table style="table-layout:fixed;">
+    <colgroup><col><col style="width:240px;"><col style="width:160px;"><col style="width:180px;"><col style="width:150px;"><col style="width:44px;"></colgroup>
+    <tr><th>Имя</th><th>Email</th><th>Разделы</th><th>Роль</th><th title="Сколько разделов (альбомов) и листов заполнено в «Составе разделов» там, где сотрудник ответственный. Разделы без листов не учитываются">Заполнено (разд. / листов)</th><th></th></tr>
+    ${list.map(e => userRowHtml(e, codes, filled)).join('') || `<tr><td colspan="6" class="muted">${emptyText}</td></tr>`}
+  </table>`;
+}
+// сворачиваемая карточка-раздел (инженеры / наблюдатели): в заголовке — число людей в разделе
+function usersCollapsibleCardHtml(key, title, list, codes, filled, emptyText){
+  return `
+  <div class="card">
+    <details class="users-section" data-key="${key}" ${usersSectionOpen[key] ? 'open' : ''}>
+      <summary class="card-header">
+        <span class="title"><span class="details-arrow">▶</span>${esc(title)} <span class="muted" style="font-weight:400;">(${list.length})</span></span>
+      </summary>
+      <div class="card-body" style="padding:0;">${usersTableHtml(list, codes, filled, emptyText)}</div>
+    </details>
+  </div>`;
+}
 function renderUsersTab(){
   const list = sortedEmployeesByRole();
   const codes = codesByEmployee();
   const filled = filledStatsByEmployeeName();
+  const staff = list.filter(e => usersGroupOf(e) === 'staff');
+  const engineers = list.filter(e => usersGroupOf(e) === 'engineer');
+  const viewers = list.filter(e => usersGroupOf(e) === 'viewer');
   return `
   <div class="card">
     <div class="card-header">
       <span class="title">Пользователи</span>
-      <button class="btn small" id="btnAddEmployee">+ Добавить сотрудника</button>
+      <button class="btn small" id="btnAddEmployee" title="Нажмите и выберите роль нового сотрудника">+ Добавить сотрудника ▾</button>
     </div>
     <div class="card-body" style="padding:0;">
-      <table style="table-layout:fixed;">
-        <colgroup><col><col style="width:240px;"><col style="width:160px;"><col style="width:180px;"><col style="width:150px;"><col style="width:44px;"></colgroup>
-        <tr><th>Имя</th><th>Email</th><th>Разделы</th><th>Роль</th><th title="Сколько разделов (альбомов) и листов заполнено в «Составе разделов» там, где сотрудник ответственный. Разделы без листов не учитываются">Заполнено (разд. / листов)</th><th></th></tr>
-        ${list.map(e => {
-          const registered = allProfiles.some(p => (p.email||'').toLowerCase() === (e.email||'').toLowerCase());
-          const empCodes = [...(codes[e.id] || [])];
-          const isAdmin = isAdminEmail(e.email);
-          const st = filled.get((e.full_name || '').trim().toLowerCase());
-          return `
-          <tr data-id="${e.id}">
-            <td>
-              <input type="text" class="text-like eName" data-id="${e.id}" value="${esc(e.full_name||'')}" placeholder="ФИО" style="width:100%;">
-              <select class="eGender" data-id="${e.id}" title="Пол — только чтобы раскрасить иконку в списке чата" style="width:auto;font-size:11px;margin-top:2px;">
-                <option value="" ${!e.gender ? 'selected' : ''}>Пол: —</option>
-                <option value="m" ${e.gender === 'm' ? 'selected' : ''}>Пол: М</option>
-                <option value="f" ${e.gender === 'f' ? 'selected' : ''}>Пол: Ж</option>
-              </select>
-            </td>
-            <td><input type="email" class="text-like eEmail" data-id="${e.id}" value="${esc(e.email||'')}" placeholder="email" style="width:100%;"></td>
-            <td class="muted" style="font-size:12px;">${empCodes.length ? esc(empCodes.join(', ')) : ''}</td>
-            <td>
-              ${isAdmin
-                ? `<span style="color:var(--accent);font-weight:700;" title="Закреплённый администратор — роль нельзя изменить">Администратор</span>`
-                : `<select class="eRole" data-id="${e.id}">
-                    ${Object.entries(ROLE_LABELS).map(([k,v]) => `<option value="${k}" ${e.role===k?'selected':''}>${v}</option>`).join('')}
-                  </select>`}
-              ${!registered ? `<div class="muted" style="font-size:11px;margin-top:2px;">ещё не зарегистрирован</div>` : ''}
-            </td>
-            <td style="font-size:12px;">${st ? `<b>${st.albums}</b> / <b>${st.sheets}</b>` : '<span class="muted">—</span>'}</td>
-            <td>${isAdmin ? '' : `<button class="icon-btn btn-del-employee" data-id="${e.id}" title="Удалить сотрудника">✕</button>`}</td>
-          </tr>`;
-        }).join('') || `<tr><td colspan="6" class="muted">Сотрудники пока не добавлены — нажмите «+ Добавить сотрудника»</td></tr>`}
-      </table>
+      ${usersTableHtml(staff, codes, filled, 'Руководства в списке нет — нажмите «+ Добавить сотрудника»')}
       <p class="muted" style="padding:12px 16px;font-size:12px;">
-        Исполнителей на конкретные разделы назначают во вкладке «Проект» — «Разделы и
-        исполнители», выбирая имя из этого списка.
+        Здесь — администратор, ГИП и помощники ГИПа. Инженеры и наблюдатели — в сворачиваемых
+        разделах ниже. Исполнителей на конкретные разделы назначают во вкладке «Проект» —
+        «Разделы и исполнители», выбирая имя из этого списка.
       </p>
     </div>
-  </div>`;
+  </div>
+  ${usersCollapsibleCardHtml('engineer', 'Инженеры', engineers, codes, filled, 'Инженеров пока нет — нажмите «+ Добавить сотрудника» и выберите роль «Инженер»')}
+  ${usersCollapsibleCardHtml('viewer', 'Наблюдатели', viewers, codes, filled, 'Наблюдателей пока нет — нажмите «+ Добавить сотрудника» и выберите роль «Наблюдатель»')}`;
+}
+// новый сотрудник с выбранной ролью; раздел, куда он попадает, раскрываем — иначе его не видно
+async function addEmployeeWithRole(role){
+  const tempEmail = `new-${Date.now().toString(36)}${Math.floor(Math.random()*1000)}@example.invalid`;
+  await dbWrite(sb.from('employees').insert({ full_name: 'Новый сотрудник', email: tempEmail, role, created_by: profile.id }));
+  const { data } = await sb.from('employees').select('*').order('full_name');
+  employees = data || [];
+  if (role in usersSectionOpen) usersSectionOpen[role] = true;
+  renderTab(activeTab);
 }
 
 // ---------------- вкладка "Статистика" (ГИП, помощник ГИПа, администратор) ----------------
@@ -3401,13 +3446,22 @@ function bindTabEvents(id){
     bindAssignmentRowEvents();
   }
   else if (id === 'users'){
-    document.getElementById('btnAddEmployee').addEventListener('click', async () => {
-      const tempEmail = `new-${Date.now().toString(36)}${Math.floor(Math.random()*1000)}@example.invalid`;
-      await dbWrite(sb.from('employees').insert({ full_name: 'Новый сотрудник', email: tempEmail, role: 'engineer', created_by: profile.id }));
-      const { data } = await sb.from('employees').select('*').order('full_name');
-      employees = data || [];
-      renderTab(activeTab);
+    // «+ Добавить сотрудника» — сначала выбор роли (меню под кнопкой), потом создание.
+    // stopPropagation обязателен: общий document-click иначе сразу закрыл бы только что открытое меню
+    document.getElementById('btnAddEmployee').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const r = ev.currentTarget.getBoundingClientRect();
+      const order = ['engineer', 'viewer', 'gip_assistant', 'gip']; // самые частые — сверху
+      showContextMenu(r.left, r.bottom + 4, order.map(role => ({
+        label: `Добавить: ${ROLE_LABELS[role]}`,
+        onClick: () => addEmployeeWithRole(role),
+      })));
     });
+
+    // раскрыт/свёрнут раздел — запоминаем, чтобы он не захлопывался при перерисовке вкладки
+    document.querySelectorAll('details.users-section').forEach(d => d.addEventListener('toggle', () => {
+      usersSectionOpen[d.dataset.key] = d.open;
+    }));
 
     document.querySelectorAll('.eName, .eEmail').forEach(el => el.addEventListener('change', async () => {
       const id2 = el.dataset.id;
@@ -3440,6 +3494,10 @@ function bindTabEvents(id){
         await dbWrite(sb.from('profiles').update({ role }).eq('id', p.id));
         p.role = role;
       }
+      // сотрудник мог перейти в другой раздел вкладки (инженеры / наблюдатели / руководство) —
+      // перерисовываем и раскрываем раздел, куда он попал, чтобы он не «пропал» из виду
+      if (role in usersSectionOpen) usersSectionOpen[role] = true;
+      renderTab(activeTab);
     }));
 
     document.querySelectorAll('.btn-del-employee').forEach(b => b.addEventListener('click', async () => {
