@@ -123,6 +123,30 @@ function showContextMenu(x, y, items){
     items[+btn.dataset.i].onClick();
   }));
 }
+// меню с галочками: можно отметить несколько значений, меню не закрывается после клика и применяет выбор сразу
+function showCheckMenu(x, y, options, selected, onChange){
+  hideContextMenu();
+  const menu = document.createElement('div');
+  menu.className = 'context-menu';
+  menu.id = 'ctxMenu';
+  menu.innerHTML = '<button type="button" class="context-menu-item" data-act="clear">✕ Все (сбросить этот фильтр)</button>'
+    + options.map((o, i) => '<label class="context-menu-item context-menu-check"><input type="checkbox" data-i="' + i + '"' + (selected.has(o.value) ? ' checked' : '') + '> <span>' + esc(o.label) + '</span></label>').join('');
+  document.body.appendChild(menu);
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 8)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 8)) + 'px';
+  menu.addEventListener('click', ev => ev.stopPropagation()); // клики внутри списка не закрывают его
+  menu.querySelector('[data-act="clear"]').addEventListener('click', () => {
+    selected.clear();
+    menu.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; });
+    onChange();
+  });
+  menu.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.addEventListener('change', () => {
+    const value = options[+cb.dataset.i].value;
+    if (cb.checked) selected.add(value); else selected.delete(value);
+    onChange();
+  }));
+}
 function hideContextMenu(){
   const existing = document.getElementById('ctxMenu');
   if (existing) existing.remove();
@@ -1911,11 +1935,15 @@ let mdrFilterDisciplineCode = '';   // "Обозначение" — только
 let mdrFilterResponsible = '';      // "Ответственный исполнитель" — только разделы (альбомы) и листы этого исполнителя
 let mdrFilterStatus = '';           // "Статус" — только листы с этим статусом (ключ из STATUS_LABELS)
 let mdrFilterRevision = null;       // "Ревизия" — null: фильтра нет; строка (в т.ч. '' = без ревизии): только листы этой ревизии
+let mdrFilterNotes = new Set();     // "Примечание" — только листы с одним из выбранных примечаний ('' = без примечания); пусто — фильтра нет
 function resetMdrRowToggles(){
   document.querySelectorAll('.mdr-toggle').forEach(b => b.textContent = '▼');
 }
+// примечание листа для сравнения в фильтре: без лишних пробелов, пустое — ''
+function mdrNoteKey(comment){ return (comment || '').replace(/\s+/g, ' ').trim(); }
+function mdrNotePasses(tr){ return !mdrFilterNotes.size || mdrFilterNotes.has(tr.dataset.note || ''); }
 function mdrAnyDataFilter(){
-  return !!(mdrFilterPositionId || mdrFilterDisciplineCode || mdrFilterResponsible) || mdrFilterRevision !== null || !!mdrFilterStatus;
+  return !!(mdrFilterPositionId || mdrFilterDisciplineCode || mdrFilterResponsible) || mdrFilterRevision !== null || !!mdrFilterStatus || mdrFilterNotes.size > 0;
 }
 // проходит ли строка альбома/листа фильтры "позиция + раздел + исполнитель" (ревизия — отдельно, только у листов)
 function mdrAlbumPasses(tr, skip = ''){
@@ -1932,12 +1960,13 @@ function updateMdrFilterBadges(){
   setBadge('mdrRespBadge', mdrFilterResponsible);
   setBadge('mdrStatusBadge', mdrFilterStatus ? sheetStatusLabel(mdrFilterStatus) : '');
   setBadge('mdrRevBadge', mdrFilterRevision === null ? '' : (mdrFilterRevision || '—'));
+  setBadge('mdrNoteBadge', !mdrFilterNotes.size ? '' : mdrFilterNotes.size === 1 ? ([...mdrFilterNotes][0] || '—') : mdrFilterNotes.size + ' выбрано');
   const btn = document.getElementById('btnResetMdrFilters');
   if (btn) btn.classList.toggle('hidden', !(mdrAnyDataFilter() || mdrVolumesOnly || mdrNoSheets || mdrHideSheets));
 }
 function resetAllMdrFilters(){
   mdrVolumesOnly = false; mdrNoSheets = false; mdrHideSheets = false;
-  mdrFilterPositionId = ''; mdrFilterDisciplineCode = ''; mdrFilterResponsible = ''; mdrFilterRevision = null; mdrFilterStatus = '';
+  mdrFilterPositionId = ''; mdrFilterDisciplineCode = ''; mdrFilterResponsible = ''; mdrFilterRevision = null; mdrFilterStatus = ''; mdrFilterNotes = new Set();
 }
 function applyMdrRowFilters(){
   updateMdrFilterBadges();
@@ -1945,11 +1974,11 @@ function applyMdrRowFilters(){
   const posIds = new Set(), volIds = new Set(), okPdids = new Set();
   let anyPos = false;
   const docs = [...document.querySelectorAll('tr.mdr-doc-row')];
-  const okDoc = docs.map(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus));
+  const okDoc = docs.map(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus) && mdrNotePasses(tr));
   docs.forEach((tr, i) => { if (okDoc[i]) okPdids.add(tr.dataset.pdid); });
   // альбом (раздел) виден, если проходит фильтры и (при фильтре ревизии) в нём есть листы этой ревизии
   document.querySelectorAll('tr.mdr-disc-row').forEach(tr => {
-    const ok = mdrAlbumPasses(tr) && ((mdrFilterRevision === null && !mdrFilterStatus) || okPdids.has(tr.dataset.pdid));
+    const ok = mdrAlbumPasses(tr) && ((mdrFilterRevision === null && !mdrFilterStatus && !mdrFilterNotes.size) || okPdids.has(tr.dataset.pdid));
     tr.style.display = ok && !mdrVolumesOnly ? '' : 'none';
     if (ok){
       if (tr.dataset.pos){ posIds.add(tr.dataset.pos); anyPos = true; }
@@ -2008,7 +2037,7 @@ function discSheetRowsHtml(discs, owner){
       </tr>`);
     sheetRows.forEach((s) => {
       rows.push(`
-      <tr class="mdr-doc-row${s.is_attachment ? ' mdr-attach' : ''}" ${ownerAttr} data-pdid="${pd.id}" data-code="${esc(pd.discipline_code)}" data-resp="${esc(responsibleName)}" data-rev="${esc((s.revision||'').trim())}" data-status="${esc(s.status||'')}">
+      <tr class="mdr-doc-row${s.is_attachment ? ' mdr-attach' : ''}" ${ownerAttr} data-pdid="${pd.id}" data-code="${esc(pd.discipline_code)}" data-resp="${esc(responsibleName)}" data-rev="${esc((s.revision||'').trim())}" data-status="${esc(s.status||'')}" data-note="${esc(mdrNoteKey(s.comment))}">
         <td><input type="text" class="text-like sManualNum" data-id="${s.id}" value="${esc(s.manual_number||'')}" placeholder="—" style="width:100%;"></td>
         <td></td>
         <td style="padding-left:80px;">${s.is_attachment ? '<span class="att-tag">📎 ' + esc(t('Прилагаемый документ', 'Attached document')) + '</span> ' : ''}${esc(t(s.name_ru, s.name_en) || '—')}${s.is_attachment && s.attachment_designation ? ` <span style="font-family:var(--mono);font-size:11px;font-weight:400;">(${esc(s.attachment_designation)})</span>` : ''}</td>
@@ -2243,7 +2272,7 @@ function renderMdrTab(){
           <th id="mdrVolHeader" style="cursor:pointer;user-select:none;" title="Клик — только тома; второй клик — всё, кроме наименований листов; третий — вернуть все строки. Работает вместе с остальными фильтрами"><span class="lang-ru">Номер тома</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Volume No.</span><span id="mdrVolBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrPosHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать позицию (фильтр работает вместе с остальными)"><span class="lang-ru">№ по ГП</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Position No.</span><span id="mdrPosBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrDesigHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать раздел или скрыть наименования листов (работает вместе с остальными фильтрами)"><span class="lang-ru">Наименование документа (Обозначение)</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Document Name (Notation)</span><span id="mdrDesigBadge" style="color:var(--accent);font-weight:700;"></span></th>
-          <th><span class="lang-ru">Примечание</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Remarks</span></th>
+          <th id="mdrNoteHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать одно или несколько примечаний (фильтр работает вместе с остальными)"><span class="lang-ru">Примечание</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Remarks</span><span id="mdrNoteBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrRespHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать исполнителя (фильтр работает вместе с остальными)"><span class="lang-ru">Ответственный исполнитель</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Responsible Person</span><span id="mdrRespBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrRevHeader" style="cursor:pointer;user-select:none;" title="Клик — ревизия по кругу: каждый клик — следующая ревизия, после последней — все (фильтр работает вместе с остальными)"><span class="lang-ru">Ревизия</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Revision</span><span id="mdrRevBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrStatusHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать статус (фильтр работает вместе с остальными)"><span class="lang-ru">Статус</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Status</span><span id="mdrStatusBadge" style="color:var(--accent);font-weight:700;"></span></th>
@@ -3409,7 +3438,7 @@ function bindTabEvents(id){
     document.getElementById('mdrStatusHeader').addEventListener('click', (e) => {
       // статусы — только те, что есть у листов, прошедших остальные фильтры (в порядке списка статусов)
       const present = new Set([...document.querySelectorAll('tr.mdr-doc-row')]
-        .filter(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision))
+        .filter(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision) && mdrNotePasses(tr))
         .map(tr => tr.dataset.status));
       const keys = Object.keys(STATUS_LABELS).filter(k => present.has(k) || k === mdrFilterStatus);
       if (!keys.length) return alert('Листов, подходящих под выбранные фильтры, нет.');
@@ -3419,11 +3448,26 @@ function bindTabEvents(id){
       });
     });
 
+    document.getElementById('mdrNoteHeader').addEventListener('click', (e) => {
+      e.stopPropagation(); // иначе клик долетает до document → hideContextMenu и закрывает открываемый список
+      // примечания листов, прошедших остальные фильтры (с числом листов); выбранные остаются в списке, даже если под другие фильтры уже не попадают
+      const counts = new Map();
+      [...document.querySelectorAll('tr.mdr-doc-row')]
+        .filter(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus))
+        .forEach(tr => { const k = tr.dataset.note || ''; counts.set(k, (counts.get(k) || 0) + 1); });
+      mdrFilterNotes.forEach(k => { if (!counts.has(k)) counts.set(k, 0); });
+      if (!counts.size) return alert('Листов, подходящих под выбранные фильтры, нет.');
+      const options = [...counts.entries()]
+        .sort((a, b) => b[1] - a[1] || (a[0] === '' ? 1 : b[0] === '' ? -1 : a[0].localeCompare(b[0], 'ru')))
+        .map(([value, count]) => ({ value, label: (value || '(без примечания)') + ' — ' + count }));
+      showCheckMenu(e.clientX, e.clientY, options, mdrFilterNotes, refreshMdr);
+    });
+
     document.getElementById('mdrRevHeader').addEventListener('click', () => {
       // цикл по клику: все → ревизия 1 → ревизия 2 → … → (без ревизии) → все;
       // ревизии берутся из листов, прошедших остальные фильтры (например, только выбранной позиции)
       const revs = [...new Set([...document.querySelectorAll('tr.mdr-doc-row')]
-        .filter(tr => mdrAlbumPasses(tr) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus)).map(tr => tr.dataset.rev))]
+        .filter(tr => mdrAlbumPasses(tr) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus) && mdrNotePasses(tr)).map(tr => tr.dataset.rev))]
         .sort((a, b) => a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'ru', { numeric: true }));
       if (!revs.length) return alert('Листов, подходящих под выбранные фильтры, нет.');
       const idx = mdrFilterRevision === null ? -1 : revs.indexOf(mdrFilterRevision);
