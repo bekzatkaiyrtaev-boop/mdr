@@ -3376,6 +3376,7 @@ function bindTabEvents(id){
       } };
       showMdrFilterMenu(e, 'code', mdrFilterDisciplineCode, list.map(d => ({ value: d.code, label: `${d.code} — ${d.name_ru || '(без названия)'}` })), (v) => {
         mdrFilterDisciplineCode = v || '';
+        if (v === null) mdrAlbumsOnly = false; // «✕ Все (сбросить этот фильтр)» выключает и режим «только наименования альбомов»
         refreshMdr();
       }, [albumsOnlyItem]);
     });
