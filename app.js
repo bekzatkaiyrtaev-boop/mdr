@@ -1968,31 +1968,68 @@ function resetAllMdrFilters(){
   mdrVolumesOnly = false; mdrNoSheets = false; mdrHideSheets = false;
   mdrFilterPositionId = ''; mdrFilterDisciplineCode = ''; mdrFilterResponsible = ''; mdrFilterRevision = null; mdrFilterStatus = ''; mdrFilterNotes = new Set();
 }
-function applyMdrRowFilters(){
-  updateMdrFilterBadges();
+// результат фильтров шапки по данным строк таблицы (dataset) — общий для экрана и печати «с учётом фильтров»
+function computeMdrFilterResult(){
   const any = mdrAnyDataFilter();
-  const posIds = new Set(), volIds = new Set(), okPdids = new Set();
-  let anyPos = false;
   const docs = [...document.querySelectorAll('tr.mdr-doc-row')];
   const okDoc = docs.map(tr => mdrAlbumPasses(tr) && (mdrFilterRevision === null || tr.dataset.rev === mdrFilterRevision) && (!mdrFilterStatus || tr.dataset.status === mdrFilterStatus) && mdrNotePasses(tr));
+  const okPdids = new Set();
   docs.forEach((tr, i) => { if (okDoc[i]) okPdids.add(tr.dataset.pdid); });
-  // альбом (раздел) виден, если проходит фильтры и (при фильтре ревизии) в нём есть листы этой ревизии
-  document.querySelectorAll('tr.mdr-disc-row').forEach(tr => {
-    const ok = mdrAlbumPasses(tr) && ((mdrFilterRevision === null && !mdrFilterStatus && !mdrFilterNotes.size) || okPdids.has(tr.dataset.pdid));
-    tr.style.display = ok && !mdrVolumesOnly ? '' : 'none';
-    if (ok){
-      if (tr.dataset.pos){ posIds.add(tr.dataset.pos); anyPos = true; }
-      if (tr.dataset.vol) volIds.add(tr.dataset.vol);
-    }
+  // альбом (раздел) виден, если проходит фильтры и (при фильтре ревизии/статуса/примечания) в нём есть подходящие листы
+  const discs = [...document.querySelectorAll('tr.mdr-disc-row')];
+  const discOk = discs.map(tr => mdrAlbumPasses(tr) && ((mdrFilterRevision === null && !mdrFilterStatus && !mdrFilterNotes.size) || okPdids.has(tr.dataset.pdid)));
+  const posIds = new Set(), volIds = new Set();
+  let anyPos = false;
+  discs.forEach((tr, i) => {
+    if (!discOk[i]) return;
+    if (tr.dataset.pos){ posIds.add(tr.dataset.pos); anyPos = true; }
+    if (tr.dataset.vol) volIds.add(tr.dataset.vol);
   });
-  docs.forEach((tr, i) => { tr.style.display = okDoc[i] && !mdrVolumesOnly && !mdrNoSheets && !mdrHideSheets ? '' : 'none'; });
+  return { any, anyPos, docs, okDoc, discs, discOk, posIds, volIds };
+}
+function applyMdrRowFilters(){
+  updateMdrFilterBadges();
+  const f = computeMdrFilterResult();
+  f.discs.forEach((tr, i) => { tr.style.display = f.discOk[i] && !mdrVolumesOnly ? '' : 'none'; });
+  f.docs.forEach((tr, i) => { tr.style.display = f.okDoc[i] && !mdrVolumesOnly && !mdrNoSheets && !mdrHideSheets ? '' : 'none'; });
   // позиции и тома — как контекст для отобранных разделов
   document.querySelectorAll('tr.mdr-pos-row').forEach(tr => {
-    tr.style.display = !mdrVolumesOnly && (!any || posIds.has(tr.dataset.pos)) ? '' : 'none';
+    tr.style.display = !mdrVolumesOnly && (!f.any || f.posIds.has(tr.dataset.pos)) ? '' : 'none';
   });
   document.querySelectorAll('tr.mdr-vol-row').forEach(tr => {
-    tr.style.display = (!any || volIds.has(tr.dataset.volid) || (anyPos && tr.dataset.root)) ? '' : 'none';
+    tr.style.display = (!f.any || f.volIds.has(tr.dataset.volid) || (f.anyPos && tr.dataset.root)) ? '' : 'none';
   });
+}
+// включён ли какой-нибудь фильтр или режим вида шапки MDR
+function mdrAnyViewFilter(){
+  return mdrAnyDataFilter() || mdrVolumesOnly || mdrNoSheets || mdrHideSheets;
+}
+// описание применённых фильтров — для строки в шапке печатной версии
+function mdrFilterSummary(){
+  const parts = [];
+  const pos = mdrFilterPositionId ? positions.find(x => x.id === mdrFilterPositionId) : null;
+  if (pos) parts.push('позиция ' + (pos.position_code || '—'));
+  if (mdrFilterDisciplineCode) parts.push('раздел ' + mdrFilterDisciplineCode);
+  if (mdrFilterResponsible) parts.push('ответственный ' + mdrFilterResponsible);
+  if (mdrFilterRevision !== null) parts.push('ревизия ' + (mdrFilterRevision || '—'));
+  if (mdrFilterStatus) parts.push('статус ' + sheetStatusLabel(mdrFilterStatus));
+  if (mdrFilterNotes.size) parts.push('примечание ' + [...mdrFilterNotes].map(n => n || '(без примечания)').join(', '));
+  if (mdrVolumesOnly) parts.push('только тома');
+  if (mdrNoSheets) parts.push('без листов');
+  if (mdrHideSheets) parts.push('листы скрыты');
+  return parts.join('; ');
+}
+// что попадает в печать «с учётом фильтров»: те же строки, что видны на экране по фильтрам (без учёта ручного сворачивания ▼/▶)
+function mdrPrintView(){
+  const f = computeMdrFilterResult();
+  const hideSheets = mdrVolumesOnly || mdrNoSheets || mdrHideSheets;
+  return {
+    albums: new Set(mdrVolumesOnly ? [] : f.discs.filter((tr, i) => f.discOk[i]).map(tr => tr.dataset.pdid)),
+    sheets: new Set(hideSheets ? [] : f.docs.filter((tr, i) => f.okDoc[i]).map(tr => tr.dataset.sid)),
+    posShown: pos => !mdrVolumesOnly && (!f.any || f.posIds.has(pos.id)),
+    volShown: v => !f.any || f.volIds.has(v.id) || (f.anyPos && !!v.is_positions_root),
+    summary: mdrFilterSummary(),
+  };
 }
 // примечание у строки альбома в MDR — самое частое непустое примечание листов этого альбома (пустые не считаются;
 // при равенстве берётся то, что встречается раньше по порядку листов). Если ни у одного листа примечания нет —
@@ -2037,7 +2074,7 @@ function discSheetRowsHtml(discs, owner){
       </tr>`);
     sheetRows.forEach((s) => {
       rows.push(`
-      <tr class="mdr-doc-row${s.is_attachment ? ' mdr-attach' : ''}" ${ownerAttr} data-pdid="${pd.id}" data-code="${esc(pd.discipline_code)}" data-resp="${esc(responsibleName)}" data-rev="${esc((s.revision||'').trim())}" data-status="${esc(s.status||'')}" data-note="${esc(mdrNoteKey(s.comment))}">
+      <tr class="mdr-doc-row${s.is_attachment ? ' mdr-attach' : ''}" ${ownerAttr} data-pdid="${pd.id}" data-sid="${s.id}" data-code="${esc(pd.discipline_code)}" data-resp="${esc(responsibleName)}" data-rev="${esc((s.revision||'').trim())}" data-status="${esc(s.status||'')}" data-note="${esc(mdrNoteKey(s.comment))}">
         <td><input type="text" class="text-like sManualNum" data-id="${s.id}" value="${esc(s.manual_number||'')}" placeholder="—" style="width:100%;"></td>
         <td></td>
         <td style="padding-left:80px;">${s.is_attachment ? '<span class="att-tag">📎 ' + esc(t('Прилагаемый документ', 'Attached document')) + '</span> ' : ''}${esc(t(s.name_ru, s.name_en) || '—')}${s.is_attachment && s.attachment_designation ? ` <span style="font-family:var(--mono);font-size:11px;font-weight:400;">(${esc(s.attachment_designation)})</span>` : ''}</td>
@@ -2057,9 +2094,9 @@ function discSheetRowsHtml(discs, owner){
 // специально повторяет вид печатной версии (те же цвета строк/границы/шапка), т.к. обычный
 // CSV раньше открывался в Excel неотформатированной "кашей" без цветов и границ
 const XL_TD = 'border:1px solid #000;padding:3px 6px;font-size:11px;color:#000;';
-function mdrExcelDiscSheetRows(discs, owner){
+function mdrExcelDiscSheetRows(discs, owner, view = null){
   const rows = [];
-  discs.forEach(({ pd, d }) => {
+  discs.filter(({ pd }) => !view || view.albums.has(pd.id)).forEach(({ pd, d }) => {
     const marker = pd.marker || (owner.pos ? defaultMarkerForAlbum(owner.pos, pd.id) : defaultMarkerForVolumeAlbum(owner.vol, pd.id));
     const designation = owner.pos ? computeDesignation(owner.pos, marker) : computeDesignationVolume(marker);
     const responsibleName = resolvedResponsibleName(pd, d);
@@ -2078,7 +2115,7 @@ function mdrExcelDiscSheetRows(discs, owner){
         <td style="${XL_TD}background:#ead1dc;"></td>
         <td style="${XL_TD}background:#ead1dc;"></td>
       </tr>`);
-    albumSheets.forEach(s => {
+    albumSheets.filter(s => !view || view.sheets.has(s.id)).forEach(s => {
       rows.push(`
       <tr>
         <td style="${XL_TD}${s.is_attachment ? 'background:#e6f0ff;' : ''}"></td>
@@ -2095,25 +2132,31 @@ function mdrExcelDiscSheetRows(discs, owner){
   });
   return rows;
 }
-function buildMdrExcelHtml(forPrint = false){
+function buildMdrExcelHtml(forPrint = false, view = null){
   const p = project || {};
   const posList = sortedPositions();
   const groups = posList.map(pos => ({ pos, discs: disciplinesForPositionAll(pos.id) }));
   const positionRows = [];
   groups.forEach(({ pos, discs }) => {
+    if (view && !view.posShown(pos)) return;
     positionRows.push(`
       <tr>
         <td style="${XL_TD}background:#d9d2e9;font-weight:700;"></td>
         <td style="${XL_TD}background:#d9d2e9;font-weight:700;">${esc(pos.position_code||'—')}</td>
         <td colspan="7" style="${XL_TD}background:#d9d2e9;font-weight:700;">${esc((pos.name_ru||pos.name_en) ? t(pos.name_ru,pos.name_en) : '')}</td>
       </tr>`);
-    positionRows.push(...mdrExcelDiscSheetRows(discs, { pos: pos.id }));
+    positionRows.push(...mdrExcelDiscSheetRows(discs, { pos: pos.id }, view));
   });
 
   const bodyRows = [];
   let positionRowsPlaced = false;
   sortedVolumes().forEach(v => {
     const volDiscs = v.is_positions_root ? [] : disciplinesForVolumeAll(v.id);
+    if (view && !view.volShown(v)){
+      // строка тома скрыта, но позиции (если они есть) всё равно нужно выставить на своё место
+      if (v.is_positions_root){ bodyRows.push(...positionRows); positionRowsPlaced = true; }
+      return;
+    }
     bodyRows.push(`
       <tr>
         <td style="${XL_TD}background:#b4a7d6;font-weight:700;">${esc(v.number||'')}</td>
@@ -2124,7 +2167,7 @@ function buildMdrExcelHtml(forPrint = false){
       bodyRows.push(...positionRows);
       positionRowsPlaced = true;
     } else if (volDiscs.length){
-      bodyRows.push(...mdrExcelDiscSheetRows(volDiscs, { vol: v.id }));
+      bodyRows.push(...mdrExcelDiscSheetRows(volDiscs, { vol: v.id }, view));
     }
   });
   if (!positionRowsPlaced) bodyRows.push(...positionRows);
@@ -2136,7 +2179,7 @@ function buildMdrExcelHtml(forPrint = false){
       <tr><td style="font-weight:700;padding:2px 6px;">${esc(t('Наименование','Project Name'))}</td><td colspan="8" style="padding:2px 6px;">${esc(t(p.name_ru,p.name_en)||'')}</td></tr>
       <tr><td style="font-weight:700;padding:2px 6px;">${esc(t('Организация','Organization'))}</td><td colspan="8" style="padding:2px 6px;">${esc(t(p.company_name_ru,p.company_name_en)||'')}</td></tr>
       <tr><td style="font-weight:700;padding:2px 6px;">${esc(t('Стадия','Stage'))}</td><td colspan="8" style="padding:2px 6px;">${esc(t(p.stage_ru,p.stage_en)||'')}</td></tr>
-      <tr><td colspan="9"></td></tr>
+${view ? '      <tr><td colspan="9" style="padding:2px 6px;font-style:italic;">' + esc(t('Выборка по фильтрам: ', 'Filtered view: ') + view.summary) + '</td></tr>\n' : ''}      <tr><td colspan="9"></td></tr>
 `;
   const headRow = `
       <tr>
@@ -2179,11 +2222,11 @@ ${infoRows}${headRow}      ${bodyRows.join('')}
     </table>
   </body></html>`;
 }
-function printMdr(){
+function printMdr(useFilters = false){
   const w = window.open('', '_blank');
   if (!w) return alert('Браузер заблокировал новое окно. Разрешите всплывающие окна для этого сайта и повторите.');
   w.document.open();
-  w.document.write(buildMdrExcelHtml(true));
+  w.document.write(buildMdrExcelHtml(true, useFilters ? mdrPrintView() : null));
   w.document.close();
 }
 function downloadMdrExcel(){
@@ -3284,7 +3327,16 @@ function bindTabEvents(id){
   }
   else if (id === 'mdr'){
     const btnPrint = document.getElementById('btnPrintMdr');
-    if (btnPrint) btnPrint.addEventListener('click', () => printMdr());
+    // без включённых фильтров печатается весь МДР сразу; с фильтрами — выбор: весь МДР или с учётом фильтров
+    if (btnPrint) btnPrint.addEventListener('click', (e) => {
+      if (!mdrAnyViewFilter()) return printMdr(false);
+      e.stopPropagation(); // иначе клик долетает до document → hideContextMenu и закрывает открываемое меню
+      const r = btnPrint.getBoundingClientRect();
+      showContextMenu(r.left, r.bottom + 4, [
+        { label: 'Печатать весь МДР', onClick: () => printMdr(false) },
+        { label: 'Печатать МДР с учётом фильтров', onClick: () => printMdr(true) },
+      ]);
+    });
 
     document.getElementById('btnExportMdr').addEventListener('click', () => downloadMdrExcel());
 
