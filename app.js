@@ -1905,7 +1905,7 @@ async function insertAlbumAdjacentVolume(volumeId, targetPdId, dir){
 // Ручные ▼/▶ на отдельных строках работают независимо
 let mdrVolumesOnly = false;         // "Номер тома" (1-й клик) — показывать только строки томов
 let mdrNoSheets = false;            // "Номер тома" (2-й клик) — весь список, кроме строк листов
-let mdrAlbumsOnly = false;          // "Наименование документа" → "Показывать только наименования альбомов": без листов, позиций и томов
+let mdrHideSheets = false;          // "Наименование документа" → "Скрыть наименования листов": все строки МДР, кроме строк листов
 let mdrFilterPositionId = '';       // "№ по ГП" — только эта позиция
 let mdrFilterDisciplineCode = '';   // "Обозначение" — только этот раздел, в любых позициях/томах
 let mdrFilterResponsible = '';      // "Ответственный исполнитель" — только разделы (альбомы) и листы этого исполнителя
@@ -1928,15 +1928,15 @@ function updateMdrFilterBadges(){
   const pos = mdrFilterPositionId ? positions.find(x => x.id === mdrFilterPositionId) : null;
   setBadge('mdrVolBadge', mdrVolumesOnly ? 'только тома' : mdrNoSheets ? 'без листов' : '');
   setBadge('mdrPosBadge', pos ? (pos.position_code || '—') : '');
-  setBadge('mdrDesigBadge', [mdrFilterDisciplineCode, mdrAlbumsOnly ? 'только альбомы' : ''].filter(Boolean).join(' · '));
+  setBadge('mdrDesigBadge', [mdrFilterDisciplineCode, mdrHideSheets ? 'листы скрыты' : ''].filter(Boolean).join(' · '));
   setBadge('mdrRespBadge', mdrFilterResponsible);
   setBadge('mdrStatusBadge', mdrFilterStatus ? sheetStatusLabel(mdrFilterStatus) : '');
   setBadge('mdrRevBadge', mdrFilterRevision === null ? '' : (mdrFilterRevision || '—'));
   const btn = document.getElementById('btnResetMdrFilters');
-  if (btn) btn.classList.toggle('hidden', !(mdrAnyDataFilter() || mdrVolumesOnly || mdrNoSheets || mdrAlbumsOnly));
+  if (btn) btn.classList.toggle('hidden', !(mdrAnyDataFilter() || mdrVolumesOnly || mdrNoSheets || mdrHideSheets));
 }
 function resetAllMdrFilters(){
-  mdrVolumesOnly = false; mdrNoSheets = false; mdrAlbumsOnly = false;
+  mdrVolumesOnly = false; mdrNoSheets = false; mdrHideSheets = false;
   mdrFilterPositionId = ''; mdrFilterDisciplineCode = ''; mdrFilterResponsible = ''; mdrFilterRevision = null; mdrFilterStatus = '';
 }
 function applyMdrRowFilters(){
@@ -1956,14 +1956,27 @@ function applyMdrRowFilters(){
       if (tr.dataset.vol) volIds.add(tr.dataset.vol);
     }
   });
-  docs.forEach((tr, i) => { tr.style.display = okDoc[i] && !mdrVolumesOnly && !mdrNoSheets && !mdrAlbumsOnly ? '' : 'none'; });
+  docs.forEach((tr, i) => { tr.style.display = okDoc[i] && !mdrVolumesOnly && !mdrNoSheets && !mdrHideSheets ? '' : 'none'; });
   // позиции и тома — как контекст для отобранных разделов
   document.querySelectorAll('tr.mdr-pos-row').forEach(tr => {
-    tr.style.display = !mdrVolumesOnly && !mdrAlbumsOnly && (!any || posIds.has(tr.dataset.pos)) ? '' : 'none';
+    tr.style.display = !mdrVolumesOnly && (!any || posIds.has(tr.dataset.pos)) ? '' : 'none';
   });
   document.querySelectorAll('tr.mdr-vol-row').forEach(tr => {
-    tr.style.display = !mdrAlbumsOnly && (!any || volIds.has(tr.dataset.volid) || (anyPos && tr.dataset.root)) ? '' : 'none';
+    tr.style.display = (!any || volIds.has(tr.dataset.volid) || (anyPos && tr.dataset.root)) ? '' : 'none';
   });
+}
+// примечание у строки альбома в MDR — самое частое непустое примечание листов этого альбома (пустые не считаются;
+// при равенстве берётся то, что встречается раньше по порядку листов). Если ни у одного листа примечания нет —
+// собственное примечание альбома (задаётся во вкладке «Создание разделов»)
+function albumMdrNote(pd, albumSheets){
+  const counts = new Map();
+  albumSheets.forEach(s => {
+    const c = (s.comment || '').replace(/\s+/g, ' ').trim();
+    if (c) counts.set(c, (counts.get(c) || 0) + 1);
+  });
+  let best = '', bestCount = 0;
+  counts.forEach((n, c) => { if (n > bestCount){ best = c; bestCount = n; } });
+  return best || pd.note || '';
 }
 // строки альбомов + их листов для MDR — общая логика для альбомов внутри позиции
 // (owner = {pos:id}) и альбомов, стоящих прямо в "Отдельном томе" (owner = {vol:id})
@@ -1986,7 +1999,7 @@ function discSheetRowsHtml(discs, owner){
         <td style="padding-left:40px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="Раздел и его шифр задаются во вкладке «Создание разделов»">
           ${(d && (d.name_ru || d.name_en)) ? esc(t(d.name_ru, d.name_en)) : `<span style="opacity:.6;">раздел не выбран</span>`}${designation ? ` <span style="font-family:var(--mono);font-size:11px;font-weight:400;">(${esc(designation)})</span>` : ''}
         </td>
-        <td>${esc(pd.note||'')}</td>
+        <td>${esc(albumMdrNote(pd, sheetRows))}</td>
         <td title="Ответственный задаётся во вкладке «Создание разделов»">${esc(responsibleName)}</td>
         <td></td>
         <td></td>
@@ -2023,19 +2036,20 @@ function mdrExcelDiscSheetRows(discs, owner){
     const responsibleName = resolvedResponsibleName(pd, d);
     const discName = (d && (d.name_ru || d.name_en)) ? t(d.name_ru, d.name_en) : '';
     const nameCell = esc(discName) + (designation ? ` (${esc(designation)})` : '');
+    const albumSheets = sortSheetsByNumber(sheets.filter(s => s.position_discipline_id === pd.id));
     rows.push(`
       <tr>
         <td style="${XL_TD}background:#ead1dc;font-weight:600;"></td>
         <td style="${XL_TD}background:#ead1dc;font-weight:600;"></td>
         <td style="${XL_TD}background:#ead1dc;font-weight:600;">${nameCell}</td>
-        <td style="${XL_TD}background:#ead1dc;">${esc(pd.note||'')}</td>
+        <td style="${XL_TD}background:#ead1dc;">${esc(albumMdrNote(pd, albumSheets))}</td>
         <td style="${XL_TD}background:#ead1dc;">${esc(responsibleName)}</td>
         <td style="${XL_TD}background:#ead1dc;"></td>
         <td style="${XL_TD}background:#ead1dc;"></td>
         <td style="${XL_TD}background:#ead1dc;"></td>
         <td style="${XL_TD}background:#ead1dc;"></td>
       </tr>`);
-    sortSheetsByNumber(sheets.filter(s => s.position_discipline_id === pd.id)).forEach(s => {
+    albumSheets.forEach(s => {
       rows.push(`
       <tr>
         <td style="${XL_TD}${s.is_attachment ? 'background:#e6f0ff;' : ''}"></td>
@@ -2228,7 +2242,7 @@ function renderMdrTab(){
         <tr>
           <th id="mdrVolHeader" style="cursor:pointer;user-select:none;" title="Клик — только тома; второй клик — всё, кроме наименований листов; третий — вернуть все строки. Работает вместе с остальными фильтрами"><span class="lang-ru">Номер тома</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Volume No.</span><span id="mdrVolBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrPosHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать позицию (фильтр работает вместе с остальными)"><span class="lang-ru">№ по ГП</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Position No.</span><span id="mdrPosBadge" style="color:var(--accent);font-weight:700;"></span></th>
-          <th id="mdrDesigHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать раздел или режим «только наименования альбомов» (работает вместе с остальными фильтрами)"><span class="lang-ru">Наименование документа (Обозначение)</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Document Name (Notation)</span><span id="mdrDesigBadge" style="color:var(--accent);font-weight:700;"></span></th>
+          <th id="mdrDesigHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать раздел или скрыть наименования листов (работает вместе с остальными фильтрами)"><span class="lang-ru">Наименование документа (Обозначение)</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Document Name (Notation)</span><span id="mdrDesigBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th><span class="lang-ru">Примечание</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Remarks</span></th>
           <th id="mdrRespHeader" style="cursor:pointer;user-select:none;" title="Клик — выбрать исполнителя (фильтр работает вместе с остальными)"><span class="lang-ru">Ответственный исполнитель</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Responsible Person</span><span id="mdrRespBadge" style="color:var(--accent);font-weight:700;"></span></th>
           <th id="mdrRevHeader" style="cursor:pointer;user-select:none;" title="Клик — ревизия по кругу: каждый клик — следующая ревизия, после последней — все (фильтр работает вместе с остальными)"><span class="lang-ru">Ревизия</span><span class="lang-ru lang-en"> / </span><span class="lang-en">Revision</span><span id="mdrRevBadge" style="color:var(--accent);font-weight:700;"></span></th>
@@ -3315,23 +3329,21 @@ function bindTabEvents(id){
     }));
 
     document.querySelectorAll('.btn-toggle-pos').forEach(b => b.addEventListener('click', () => {
-      if (mdrAlbumsOnly) return;
       const collapsed = b.textContent === '▼';
       b.textContent = collapsed ? '▶' : '▼';
       document.querySelectorAll(`tr.mdr-disc-row[data-pos="${b.dataset.pos}"], tr.mdr-doc-row[data-pos="${b.dataset.pos}"]`)
-        .forEach(tr => tr.style.display = collapsed ? 'none' : '');
+        .forEach(tr => tr.style.display = (collapsed || (mdrHideSheets && tr.classList.contains('mdr-doc-row'))) ? 'none' : '');
     }));
 
     document.querySelectorAll('.btn-toggle-vol').forEach(b => b.addEventListener('click', () => {
-      if (mdrAlbumsOnly) return;
       const collapsed = b.textContent === '▼';
       b.textContent = collapsed ? '▶' : '▼';
       document.querySelectorAll(`tr.mdr-disc-row[data-vol="${b.dataset.vol}"], tr.mdr-doc-row[data-vol="${b.dataset.vol}"]`)
-        .forEach(tr => tr.style.display = collapsed ? 'none' : '');
+        .forEach(tr => tr.style.display = (collapsed || (mdrHideSheets && tr.classList.contains('mdr-doc-row'))) ? 'none' : '');
     }));
 
     document.querySelectorAll('.btn-toggle-disc').forEach(b => b.addEventListener('click', () => {
-      if (mdrAlbumsOnly) return;
+      if (mdrHideSheets) return;
       const collapsed = b.textContent === '▼';
       b.textContent = collapsed ? '▶' : '▼';
       document.querySelectorAll(`tr.mdr-doc-row[data-pdid="${b.dataset.pdid}"]`)
@@ -3349,7 +3361,7 @@ function bindTabEvents(id){
 
     document.getElementById('mdrVolHeader').addEventListener('click', () => {
       // цикл по клику: все строки → только тома → всё, кроме листов → все строки (фильтры остаются)
-      mdrAlbumsOnly = false; // режимы вида «только тома» и «только альбомы» несовместимы
+      mdrHideSheets = false; // режимы вида «только тома» и «скрыть листы» несовместимы
       if (mdrNoSheets){ mdrNoSheets = false; }
       else if (mdrVolumesOnly){ mdrVolumesOnly = false; mdrNoSheets = true; }
       else { mdrVolumesOnly = true; }
@@ -3368,17 +3380,17 @@ function bindTabEvents(id){
     document.getElementById('mdrDesigHeader').addEventListener('click', (e) => {
       const list = sortedDisciplines().filter(d => d.code);
       if (!list.length) return alert('Разделы ещё не добавлены — см. вкладку «Проект».');
-      // режим вида: скрыть все листы (а также позиции и тома) и оставить только строки альбомов — «Раздел (Обозначение)»
-      const albumsOnlyItem = { label: (mdrAlbumsOnly ? '✓ ' : '') + 'Показывать только наименования альбомов', onClick: () => {
-        mdrAlbumsOnly = !mdrAlbumsOnly;
-        if (mdrAlbumsOnly){ mdrVolumesOnly = false; mdrNoSheets = false; }
+      // режим вида: скрыть строки листов, остальные строки МДР (позиции, тома, альбомы) остаются
+      const hideSheetsItem = { label: (mdrHideSheets ? '✓ ' : '') + 'Скрыть наименования листов', onClick: () => {
+        mdrHideSheets = !mdrHideSheets;
+        if (mdrHideSheets){ mdrVolumesOnly = false; mdrNoSheets = false; }
         refreshMdr();
       } };
       showMdrFilterMenu(e, 'code', mdrFilterDisciplineCode, list.map(d => ({ value: d.code, label: `${d.code} — ${d.name_ru || '(без названия)'}` })), (v) => {
         mdrFilterDisciplineCode = v || '';
-        if (v === null) mdrAlbumsOnly = false; // «✕ Все (сбросить этот фильтр)» выключает и режим «только наименования альбомов»
+        if (v === null) mdrHideSheets = false; // «✕ Все (сбросить этот фильтр)» выключает и режим «скрыть наименования листов»
         refreshMdr();
-      }, [albumsOnlyItem]);
+      }, [hideSheetsItem]);
     });
 
     document.getElementById('mdrRespHeader').addEventListener('click', (e) => {
