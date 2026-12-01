@@ -2229,13 +2229,13 @@ function printMdr(useFilters = false){
   w.document.write(buildMdrExcelHtml(true, useFilters ? mdrPrintView() : null));
   w.document.close();
 }
-function downloadMdrExcel(){
-  const html = buildMdrExcelHtml();
+function downloadMdrExcel(useFilters = false){
+  const html = buildMdrExcelHtml(false, useFilters ? mdrPrintView() : null);
   const blob = new Blob(['﻿' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `MDR_${new Date().toISOString().slice(0,10)}.xls`;
+  a.download = `MDR_${new Date().toISOString().slice(0,10)}${useFilters ? '_фильтр' : ''}.xls`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -3338,7 +3338,17 @@ function bindTabEvents(id){
       ]);
     });
 
-    document.getElementById('btnExportMdr').addEventListener('click', () => downloadMdrExcel());
+    // без включённых фильтров выгружается весь МДР сразу; с фильтрами — выбор: весь МДР или с учётом фильтров
+    const btnExport = document.getElementById('btnExportMdr');
+    btnExport.addEventListener('click', (e) => {
+      if (!mdrAnyViewFilter()) return downloadMdrExcel(false);
+      e.stopPropagation(); // иначе клик долетает до document → hideContextMenu и закрывает открываемое меню
+      const r = btnExport.getBoundingClientRect();
+      showContextMenu(r.left, r.bottom + 4, [
+        { label: 'Скачать весь МДР', onClick: () => downloadMdrExcel(false) },
+        { label: 'Скачать МДР с учётом фильтров', onClick: () => downloadMdrExcel(true) },
+      ]);
+    });
 
     document.getElementById('btnTranslateMdr').addEventListener('click', async (e) => {
       const btn = e.currentTarget;
