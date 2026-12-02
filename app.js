@@ -702,7 +702,15 @@ function renderSectionsTab(){
     <div class="subtab ${sectionsMode==='position'?'active':''}" data-mode="position">В позиции</div>
     <div class="subtab ${sectionsMode==='volume'?'active':''}" data-mode="volume">В отдельном томе</div>
   </div>
+  ${isFullAccess() ? renderFixMarkersBar() : ''}
   ${sectionsMode === 'volume' ? renderSectionsVolumePicker() : renderSectionsPositionPicker()}`;
+}
+// панель «Закрепить шифры»: у альбомов без закреплённого шифра он считается автоматически и может сдвигаться
+function renderFixMarkersBar(){
+  const n = albumsWithoutFixedMarker().length;
+  return n
+    ? `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;"><button class="btn secondary small" id="btnFixMarkers" title="Записать текущие автоматические шифры в базу, чтобы они не менялись при удалении, добавлении и перестановке альбомов">🔒 Закрепить шифры (${n})</button><span class="muted" style="font-size:12px;">У ${n} альбомов шифр считается автоматически и может сдвигаться при удалении или перестановке альбомов.</span></div>`
+    : `<div class="muted" style="font-size:12px;margin-bottom:12px;">🔒 Все шифры альбомов закреплены — при удалении и перестановке альбомов они не меняются.</div>`;
 }
 function renderSectionsPositionPicker(){
   const list = sortedPositions();
@@ -813,8 +821,11 @@ function bindAlbumEditEvents(){
         if (inserted){ disciplines.push(inserted); match = inserted; }
       }
       if (match && match.code !== pdLink.discipline_code){
-        await dbWrite(sb.from('position_disciplines').update({ discipline_code: match.code }).eq('id', pdid));
-        pdLink.discipline_code = match.code;
+        // шифр привязан к коду раздела — при смене раздела выдаём новый фиксированный шифр под новый код
+        const scope = albumsSharingMarkers(pdLink).filter(x => x.id !== pdid);
+        const marker = nextFixedMarker(scope, match.code);
+        await dbWrite(sb.from('position_disciplines').update({ discipline_code: match.code, marker }).eq('id', pdid));
+        pdLink.discipline_code = match.code; pdLink.marker = marker;
       }
     }
     // если EN пустой — сразу подставляем черновой автоперевод
@@ -830,6 +841,7 @@ function bindAlbumEditEvents(){
     const pdid = el.dataset.pdid;
     const marker = el.value.trim() || null;
     const pdLink = positionDisciplines.find(x => x.id === pdid);
+    if (!marker && pdLink){ el.value = albumMarker(pdLink); return; } // шифр фиксированный: пустое значение ничего не меняет
     const other = pdLink && marker ? duplicateMarkerOwner(pdLink, marker) : null;
     if (other){
       const od = disciplines.find(x => x.code === other.discipline_code);
@@ -919,7 +931,7 @@ function bindSectionsDetailEvents(){
     showContextMenu(e.clientX, e.clientY, list.map(d => ({
       label: `${d.code} — ${d.name_ru}`,
       onClick: async () => {
-        await dbWrite(sb.from('position_disciplines').insert({ position_id: pos.id, discipline_code: d.code, sort_order: nextOrder, created_by: profile.id }));
+        await dbWrite(sb.from('position_disciplines').insert({ position_id: pos.id, discipline_code: d.code, sort_order: nextOrder, created_by: profile.id, marker: nextFixedMarker(existing, d.code) }));
         const { data } = await sb.from('position_disciplines').select('*');
         positionDisciplines = data || [];
         document.getElementById('sectionsDetail').innerHTML = renderSectionsDetail();
@@ -937,7 +949,8 @@ function bindSectionsDetailEvents(){
     const toAdd = sortedDisciplines().filter(d => d.code && d.name_ru && !existingCodes.has(d.code));
     if (!toAdd.length) return alert('Все разделы из «Разделы и исполнители» уже добавлены в эту позицию.');
     let nextOrder = existing.length ? Math.max(...existing.map(pd => pd.sort_order)) + 1 : 0;
-    const rows = toAdd.map(d => ({ position_id: pos.id, discipline_code: d.code, sort_order: nextOrder++, created_by: profile.id }));
+    const issued = [];
+    const rows = toAdd.map(d => { const marker = nextFixedMarker(existing, d.code, issued); issued.push(marker); return { position_id: pos.id, discipline_code: d.code, sort_order: nextOrder++, created_by: profile.id, marker }; });
     await dbWrite(sb.from('position_disciplines').insert(rows));
     const { data } = await sb.from('position_disciplines').select('*');
     positionDisciplines = data || [];
@@ -985,7 +998,7 @@ function bindStandaloneVolumeDetailEvents(){
     showContextMenu(e.clientX, e.clientY, list.map(d => ({
       label: `${d.code} — ${d.name_ru}`,
       onClick: async () => {
-        await dbWrite(sb.from('position_disciplines').insert({ volume_id: vol.id, discipline_code: d.code, sort_order: nextOrder, created_by: profile.id }));
+        await dbWrite(sb.from('position_disciplines').insert({ volume_id: vol.id, discipline_code: d.code, sort_order: nextOrder, created_by: profile.id, marker: nextFixedMarker(existing, d.code) }));
         const { data } = await sb.from('position_disciplines').select('*');
         positionDisciplines = data || [];
         document.getElementById('standaloneVolumeDetail').innerHTML = renderStandaloneVolumeDetail();
@@ -1802,6 +1815,40 @@ function albumsSharingMarkers(pd){
 }
 function albumMarker(pd){
   return pd.marker || (pd.position_id ? defaultMarkerForAlbum(pd.position_id, pd.id) : defaultMarkerForVolumeAlbum(pd.volume_id, pd.id));
+}
+// ФИКСИРОВАННЫЕ ШИФРЫ: шифр новому альбому присваивается сразу при выборе раздела и записывается в базу (position_disciplines.marker),
+// поэтому не пересчитывается при удалении, добавлении и перестановке альбомов. Номер = наибольший номер среди шифров вида «КОД<число>»
+// в этой позиции (или отдельном томе) + 1; пропущенные номера (например, у переименованного ТМ17 → ТМ16.1) заново не занимаются.
+// scope — альбомы позиции/тома, pendingMarkers — шифры, уже выданные в этой же пачке (при добавлении сразу нескольких альбомов)
+function nextFixedMarker(scope, code, pendingMarkers = []){
+  const d = disciplines.find(x => x.code === code);
+  const base = ((d && d.code) || code || '').trim();
+  const baseKey = base.toLowerCase();
+  let max = 0;
+  scope.map(albumMarker).concat(pendingMarkers).forEach(m => {
+    const key = (m || '').trim().toLowerCase();
+    if (!key.startsWith(baseKey)) return;
+    const rest = key.slice(baseKey.length);
+    if (/^[0-9]+$/.test(rest)) max = Math.max(max, parseInt(rest, 10));
+  });
+  return base + (max + 1);
+}
+// альбомы, у которых шифр ещё не закреплён (считается автоматически по порядку); временные «_new…» ещё без раздела — не в счёт
+function albumsWithoutFixedMarker(){
+  return positionDisciplines.filter(pd => !pd.marker && pd.discipline_code && !String(pd.discipline_code).startsWith('_new'));
+}
+// записывает в базу текущие автоматические шифры — после этого они больше не пересчитываются
+async function fixAllAlbumMarkers(){
+  const todo = albumsWithoutFixedMarker();
+  if (!todo.length) return;
+  // шифры считаем ВСЕ заранее (по состоянию до записи), затем пишем — так нумерация не меняется по ходу
+  const updates = todo.map(pd => ({ pd, marker: albumMarker(pd) })).filter(u => u.marker);
+  if (!confirm('Закрепить шифры у ' + updates.length + ' альбомов (' + updates.slice(0, 4).map(u => u.marker).join(', ') + '…)?\n\nОни будут записаны в базу и перестанут пересчитываться при удалении, добавлении и перестановке альбомов. Видимые сейчас шифры не изменятся.')) return;
+  for (let i = 0; i < updates.length; i += 25){
+    await Promise.all(updates.slice(i, i + 25).map(u => dbWrite(sb.from('position_disciplines').update({ marker: u.marker }).eq('id', u.pd.id))));
+  }
+  updates.forEach(u => { u.pd.marker = u.marker; });
+  renderTab(activeTab);
 }
 // другой альбом с тем же шифром (без учёта регистра и пробелов по краям) или null
 function duplicateMarkerOwner(pd, marker){
@@ -3216,6 +3263,10 @@ function bindTabEvents(id){
       if (oldCode && code && oldCode !== code){
         await dbWrite(sb.from('position_disciplines').update({ discipline_code: code }).eq('discipline_code', oldCode));
         positionDisciplines.forEach(pd => { if (pd.discipline_code === oldCode) pd.discipline_code = code; });
+        // закреплённые шифры вида «СТАРЫЙКОД<номер>» переименовываем вместе с кодом (КЖ3 → КЖР3)
+        const renamed = positionDisciplines.filter(pd => pd.discipline_code === code && pd.marker && pd.marker.toLowerCase().startsWith(oldCode.toLowerCase()) && /^[0-9]/.test(pd.marker.slice(oldCode.length)));
+        await Promise.all(renamed.map(pd => dbWrite(sb.from('position_disciplines').update({ marker: code + pd.marker.slice(oldCode.length) }).eq('id', pd.id))));
+        renamed.forEach(pd => { pd.marker = code + pd.marker.slice(oldCode.length); });
       }
       if (d){ d.volume_number = volume_number || null; d.code = code; d.name_ru = name_ru || null; d.name_en = name_en; }
       // если EN пустой — сразу подставляем черновой автоперевод
@@ -3288,6 +3339,8 @@ function bindTabEvents(id){
     }));
   }
   else if (id === 'sections'){
+    const btnFixMarkers = document.getElementById('btnFixMarkers');
+    if (btnFixMarkers) btnFixMarkers.addEventListener('click', () => fixAllAlbumMarkers());
     document.querySelectorAll('.subtab[data-mode]').forEach(el => el.addEventListener('click', () => {
       sectionsMode = el.dataset.mode;
       renderTab(activeTab);
