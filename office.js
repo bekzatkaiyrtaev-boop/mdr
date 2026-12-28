@@ -216,6 +216,7 @@ function officeUpdateCount(){
 //   laptop: false — нет ноутбука (по умолчанию у всех ноутбук и монитор);  monitors: 0 | 1 | 2 — число мониторов (по умолчанию 1)
 //   legs: низ — джинсы | брюки | юбка (видно, когда человек идёт; по умолчанию: у женщин юбка, у мужчин по одежде)
 //   outfit 'спортивный костюм' — молния до горла, полосы по бокам и спортивные штаны того же цвета (цвет — cloth, по умолчанию светло-серый)
+//   outfit 'комбинезон' — цельный комбинезон с капюшоном, молнией и накладными карманами, штанины того же цвета (цвет — cloth, по умолчанию ярко-красный)
 //   forehead: true — лоб побольше (линия волос выше);  stubble: false — совсем гладко выбрит (по умолчанию у мужчин лёгкая тень щетины)
 //   age: возраст на вид (по умолчанию 35: лёгкие носогубные складки; до 27 лет — без морщинок, глаза крупнее, румянец ярче; от 50 — заметнее складки)
 //   slim: true — худой (фигурка уже в плечах);  gender: 'м' или 'ж' — пол, если он не указан во вкладке «Пользователи»
@@ -224,7 +225,7 @@ function officeUpdateCount(){
 const OFFICE_LOOKS = {
   // администратор: чёрные волосы, кожа светлая, чуть темнее остальных, в рубашке, без очков
   'bekzat.kaiyrtaev@gmail.com': { hair: 'чёрный', length: 'короткие', skin: '#f0c19c', outfit: 'рубашка', glasses: false, beard: false, stubble: false, forehead: true },
-  'gulzhamal ashikova': { hair: 'жёлтый', length: 'как у парня', legs: 'брюки', skin: '#f7d6bd' },   // девушка: короткая стрижка как у парня, жёлтые волосы                 // девушка, короткая стрижка, светлые волосы
+  'gulzhamal ashikova': { hair: 'жёлтый', length: 'как у парня', outfit: 'комбинезон', skin: '#f7d6bd' },   // девушка: короткая стрижка как у парня, жёлтые волосы                 // девушка, короткая стрижка, светлые волосы
   'laura salynina': { hair: 'коричневый', length: 'длинные', legs: 'брюки', skin: '#f7d6bd' },                  // прямые коричневые волосы до лопаток
   'aidan uspenbetov': { outfit: 'толстовка', cap: true, capSide: true, tall: true },          // высокий, джинсы и толстовка с капюшоном, кепка
   'arailym auzhan': { hair: 'чёрный', length: 'длинные', skin: '#f7d6bd', outfit: 'костюм', cloth: '#1c1c22', age: 24, legs: 'джинсы' },   // светлая кожа, чёрные волосы до лопаток, чёрный пиджак
@@ -240,6 +241,7 @@ const OFFICE_OUTFITS = {
   'рубашка': 'shirt', 'shirt': 'shirt', 'костюм': 'suit', 'suit': 'suit', 'толстовка': 'hoodie', 'худи': 'hoodie', 'hoodie': 'hoodie', 'футболка': 'tshirt', 'tshirt': 'tshirt',
   'свитер': 'sweater', 'пуловер': 'sweater', 'джемпер': 'sweater', 'sweater': 'sweater', 'свитер на замке': 'zipsweater', 'кофта': 'zipsweater', 'zipsweater': 'zipsweater',
   'спортивный костюм': 'tracksuit', 'спортивный': 'tracksuit', 'костюм спортивный': 'tracksuit', 'tracksuit': 'tracksuit',
+  'комбинезон': 'jumpsuit', 'комбез': 'jumpsuit', 'jumpsuit': 'jumpsuit',
 };
 const OFFICE_HAIR_COLORS = {
   'чёрный': '#1f1812', 'черный': '#1f1812', 'тёмный': '#2b2018', 'темный': '#2b2018', 'каштановый': '#5a3a28', 'коричневый': '#6b4a2f',
@@ -411,7 +413,7 @@ function officeParts(o){
   const hair = look.hair || (east ? officePick(OFFICE_HAIR_EAST, seed, 7) : f ? officePick(OFFICE_HAIR_F, seed, 7) : m ? officePick(OFFICE_HAIR_M, seed, 7) : '#6b625a');
   const outfit = look.outfit || (o.lead ? 'suit' : 'casual');
   const seeded = f ? officePick(OFFICE_SHIRT_F, seed, 11) : m ? officePick(OFFICE_SHIRT_M, seed, 11) : '#8b93a7';
-  const cloth = look.cloth || (outfit === 'suit' ? (f ? '#5b2a46' : '#26305a') : outfit === 'hoodie' ? '#6b7280' : outfit === 'zipsweater' ? '#2f8f5b' : outfit === 'tracksuit' ? '#cfd3da' : outfit === 'sweater' ? '#7a4e2d' : (outfit === 'shirt' && o.lead) ? '#dfe8f7' : seeded);
+  const cloth = look.cloth || (outfit === 'suit' ? (f ? '#5b2a46' : '#26305a') : outfit === 'hoodie' ? '#6b7280' : outfit === 'zipsweater' ? '#2f8f5b' : outfit === 'tracksuit' ? '#cfd3da' : outfit === 'jumpsuit' ? '#e8142a' : outfit === 'sweater' ? '#7a4e2d' : (outfit === 'shirt' && o.lead) ? '#dfe8f7' : seeded);
   const style = (seed >>> 15) % 3;
   const length = look.length || (f ? ['long', 'bun', 'medium'][style] : 'short');
   const gid = 'o' + officeHash((o.name || '') + '|' + (o.email || '')).toString(36);
@@ -514,6 +516,17 @@ function officeParts(o){
       '<path d="M41.5 81 Q41.4 76.6 42 74 L78 74 Q78.6 76.6 78.5 81 Z" fill="rgba(0,0,0,.16)"/>';
     collar = '<path d="M52.6 48.6 L56.6 54.4 L60 50.6 L63.4 54.4 L67.4 48.6 L63.4 47.6 L60 50.6 L56.6 47.6 Z" fill="#c8def6" stroke="rgba(0,0,0,.14)" stroke-width=".6"/>' +
       '<path d="M60 63 V81" stroke="#e8f5ee" stroke-width="1.3"/><path d="M60 63 V81" stroke="rgba(0,0,0,.3)" stroke-width=".5" stroke-dasharray="1.2 1.2"/><rect x="58.8" y="62" width="2.4" height="4.6" rx="1" fill="#d9dde6" stroke="rgba(0,0,0,.25)" stroke-width=".3"/>';
+  } else if (outfit === 'jumpsuit'){
+    // комбинезон с капюшоном: валик капюшона вокруг шеи, молния до низа, накладные карманы на груди, шнурки; без ремня
+    const dark = 'rgba(0,0,0,.2)';
+    torso = '<path d="' + torsoPath + '" fill="' + cloth + '"/>' +
+      '<path d="M46 53 Q45 40 60 40 Q75 40 74 53 Q67 60 60 60 Q53 60 46 53 Z" fill="' + cloth + '"/><path d="M46 53 Q45 40 60 40 Q75 40 74 53 Q67 60 60 60 Q53 60 46 53 Z" fill="' + dark + '"/>' +
+      '<path d="M52.6 47 Q60 44.4 67.4 47 Q67 54 60 56.4 Q53 54 52.6 47 Z" fill="' + skin + '"/>' +
+      '<path d="M60 58 V81" stroke="rgba(0,0,0,.34)" stroke-width=".7"/><path d="M60 58 V81" stroke="rgba(255,255,255,.3)" stroke-width=".5" stroke-dasharray="1.2 1.2"/>' +
+      '<path d="M47.6 62.4 h6.4 v6.6 q-3.2 2 -6.4 0 Z M66 62.4 h6.4 v6.6 q-3.2 2 -6.4 0 Z" fill="rgba(0,0,0,.1)" stroke="rgba(0,0,0,.28)" stroke-width=".7"/>' +
+      '<path d="M47.6 62.4 h6.4 M66 62.4 h6.4" stroke="rgba(255,255,255,.3)" stroke-width=".6"/>';
+    collar = '<path d="M56.6 57 V68 M63.4 57 V68" stroke="#f1f3f8" stroke-width="1.3" stroke-linecap="round"/><circle cx="56.6" cy="68.6" r="1.1" fill="#f1f3f8"/><circle cx="63.4" cy="68.6" r="1.1" fill="#f1f3f8"/>' +
+      '<rect x="58.9" y="57.4" width="2.2" height="4.2" rx="1" fill="#d9dde6" stroke="rgba(0,0,0,.25)" stroke-width=".3"/>';
   } else if (outfit === 'tracksuit'){
     // спортивная куртка на молнии до горла: воротник-стойка, полосы по бокам, карманы на молнии
     const dk = 'rgba(0,0,0,.2)';
@@ -594,11 +607,11 @@ function officePersonSvg(o){
 function officeWalkerSvg(o){
   const p = officeParts(o);
   const f = p.f;
-  const sport = p.outfit === 'tracksuit';
+  const sport = p.outfit === 'tracksuit', jump = p.outfit === 'jumpsuit';
   const shoe = sport ? '#f1f3f8' : '#1c1c20';
-  const legColor = sport ? p.cloth : p.legs === 'jeans' ? '#3d5a8a' : p.legs === 'trousers' ? (f ? '#2b2433' : '#1f2742') : (p.outfit === 'hoodie' || p.outfit === 'tshirt' || p.outfit === 'sweater') ? '#3d5a8a' : o.lead ? (f ? '#2b2433' : '#1f2742') : f ? '#d9a98a' : '#374061'; // джинсы у повседневной одежды
-  const seam = (x) => sport ? '<path d="M' + (x < 60 ? 48.8 : 71.2) + ' 80 V112" stroke="#8f96a3" stroke-width="1.8"/><path d="M' + (x < 60 ? 49.8 : 70.2) + ' 80 V112" stroke="#fff" stroke-width=".5"/><path d="M48 100 h11 M61 100 h11" stroke="rgba(0,0,0,.1)" stroke-width=".6"/>' : p.legs === 'jeans' ? '<path d="M' + x + ' 80 V112" stroke="rgba(255,255,255,.2)" stroke-width=".5" stroke-dasharray="1.6 1.2"/>' : '';
-  const skirt = f && !sport && (!p.legs || p.legs === 'skirt') ? '<path d="M44 76 H76 L82 100 H38 Z" fill="' + (o.lead ? '#3a2438' : p.cloth) + '"/><path d="M44 76 H76" stroke="rgba(0,0,0,.18)"/>' : '';
+  const legColor = (sport || jump) ? p.cloth : p.legs === 'jeans' ? '#3d5a8a' : p.legs === 'trousers' ? (f ? '#2b2433' : '#1f2742') : (p.outfit === 'hoodie' || p.outfit === 'tshirt' || p.outfit === 'sweater') ? '#3d5a8a' : o.lead ? (f ? '#2b2433' : '#1f2742') : f ? '#d9a98a' : '#374061'; // джинсы у повседневной одежды
+  const seam = (x) => sport ? '<path d="M' + (x < 60 ? 48.8 : 71.2) + ' 80 V112" stroke="#8f96a3" stroke-width="1.8"/><path d="M' + (x < 60 ? 49.8 : 70.2) + ' 80 V112" stroke="#fff" stroke-width=".5"/><path d="M48 100 h11 M61 100 h11" stroke="rgba(0,0,0,.1)" stroke-width=".6"/>' : jump ? '<path d="M' + (x < 60 ? 48.8 : 71.2) + ' 80 V112" stroke="rgba(0,0,0,.14)" stroke-width=".6"/><path d="M48 101 h11 M61 101 h11" stroke="rgba(0,0,0,.12)" stroke-width=".6"/>' : p.legs === 'jeans' ? '<path d="M' + x + ' 80 V112" stroke="rgba(255,255,255,.2)" stroke-width=".5" stroke-dasharray="1.6 1.2"/>' : '';
+  const skirt = f && !sport && !jump && (!p.legs || p.legs === 'skirt') ? '<path d="M44 76 H76 L82 100 H38 Z" fill="' + (o.lead ? '#3a2438' : p.cloth) + '"/><path d="M44 76 H76" stroke="rgba(0,0,0,.18)"/>' : '';
   return '<svg viewBox="28 12 64 112" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + p.defs +
     '<ellipse cx="60" cy="119" rx="20" ry="3.2" fill="#000" opacity=".3"/>' + officeBodyScaleOpen(p, 120) +
     '<g class="w-leg a"><rect x="48" y="78" width="11" height="36" rx="4.5" fill="' + legColor + '"/><ellipse cx="53" cy="116" rx="8.4" ry="3.8" fill="' + shoe + '"/>' + seam(53.4) + '</g>' +
