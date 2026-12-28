@@ -172,6 +172,7 @@ async function init(){
   document.getElementById('whoAmI').textContent = `${profile.full_name || profile.email} · ${ROLE_LABELS[profile.role]}`;
 
   document.getElementById('btnLogout').addEventListener('click', async () => {
+    stopPresence();
     await sb.auth.signOut();
     window.location.href = 'index.html';
   });
@@ -190,6 +191,7 @@ async function init(){
   await fetchTicker();
   renderTickerBar();
   subscribeTickerRealtime();
+  startPresence(); // кто онлайн (вкладка «Офис», точки в чате)
   buildTabs();
 }
 
@@ -247,6 +249,7 @@ function buildTabs(){
   tabs.push(['sheetcomp', 'Состав разделов']);
   tabs.push(['mdr', 'MDR']);
   tabs.push(['chat', 'Чат']);
+  tabs.push(['office', 'EMSS']);
   tabs.push(['assignments', 'Поручения']);
   if (isFullAccess()) tabs.push(['users', 'Пользователи']);
   if (isFullAccess()) tabs.push(['stats', 'Статистика']);
@@ -281,6 +284,7 @@ function renderTab(id){
   else if (id === 'users') c.innerHTML = renderUsersTab();
   else if (id === 'stats' && isFullAccess()) c.innerHTML = renderStatsTab();
   else if (id === 'materials') c.innerHTML = renderMaterialsTab();
+  else if (id === 'office') c.innerHTML = renderOfficeTab();
   bindTabEvents(id);
   if (isViewer()) applyViewerReadOnly();
 }
@@ -3700,6 +3704,7 @@ function bindTabEvents(id){
     });
   }
   else if (id === 'materials') bindMaterialsEvents();
+  else if (id === 'office') bindOfficeEvents();
   else if (id === 'chat') bindChatEvents();
 }
 
@@ -3967,6 +3972,7 @@ function wireChatPinnedBar(){
 let activeChatChannel = 'group';
 
 function bindChatEvents(){
+  officeApplyChatDots(); // зелёные/жёлтые точки «онлайн» в списке слева
   wireChatSidebar();
   if (activeChatChannel === 'group') bindGroupChatEvents();
   else bindDmEvents();
