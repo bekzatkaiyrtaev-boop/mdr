@@ -776,9 +776,10 @@ const OFFICE_SEAT_OF = {
   'arstan zhakupov': 'T1', 'kirill nikitin': 'T2', 'aidan uspenbetov': 'A3', 'bekzat.kaiyrtaev@gmail.com': 'A4',
   'denis akhmetov': 'B2', 'zhanna murzassova': 'B3', 'gulzhamal ashikova': 'B4',
   'laura bolebieva': 'R1', 'laura salynina': 'S1', 'arailym auzhan': 'S2',
-  'eldar kalabergen': 'A1', 'kristina pavlova': 'A2', 'nurshat': 'B1',   // места без подписи на чертеже — закреплены, чтобы новые сотрудники никого не сдвигали
-  'anuarbek': 'D1', 'ayakoz kenzhegulova': 'D2', // во втором кабинете
+  'anuarbek': 'D1', 'ayakoz kenzhegulova': 'D2', 'eldar kalabergen': 'D3', 'kristina pavlova': 'D4', 'nurshat': 'D5', // во втором кабинете
 };
+// Места первого кабинета, которые остаются пустыми: новых сотрудников на них не сажают (убрать из списка — место снова станет доступным)
+const OFFICE_SEAT_EMPTY = ['A1', 'A2', 'B1'];
 function officeSeatPlan(desks){
   const free = new Set(OFFICE_ROOM1.seats.map(x => x.id)), placed = {}, rest = [];
   const pin = (d) => OFFICE_SEAT_OF[(d.email || '').trim().toLowerCase()] || OFFICE_SEAT_OF[(d.name || '').trim().toLowerCase()];
@@ -790,7 +791,7 @@ function officeSeatPlan(desks){
     else rest.push(d);
   });
   const queue = rest.filter(d => d.lead).concat(rest.filter(d => !d.lead));
-  OFFICE_ROOM1.seats.filter(x => free.has(x.id)).forEach(x => { const d = queue.shift(); if (d) placed[x.id] = d; });
+  OFFICE_ROOM1.seats.filter(x => free.has(x.id) && !OFFICE_SEAT_EMPTY.includes(x.id)).forEach(x => { const d = queue.shift(); if (d) placed[x.id] = d; });
   // второй кабинет: два ряда столов по сторонам прохода, ряды добавляются по мере надобности (не меньше четырёх мест)
   const maxPin = Math.max(0, ...Object.keys(pinned2).map(k => +k.slice(1))), need = Math.max(maxPin, Object.keys(pinned2).length + queue.length);
   const n = Math.max(4, need + (need % 2)), seats2 = [], rows2 = n / 2;
