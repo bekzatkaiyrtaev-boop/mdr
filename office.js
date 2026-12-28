@@ -232,8 +232,8 @@ const OFFICE_LOOKS = {
   'eldar kalabergen': { gender: 'м', hair: 'чёрный', length: 'короткие', tall: true, slim: true },   // мужчина, высокий и худой, короткая стрижка, чёрные волосы
   'kirill nikitin': { hair: 'блонд', length: 'назад', skin: '#f7d6bd', outfit: 'рубашка', cloth: '#8fbdf0' },    // светлая кожа, светлые волосы зачёсаны назад, голубая рубашка
   'denis akhmetov': { outfit: 'свитер', cloth: '#7a4e2d', laptop: false },   // средний рост, джинсы и коричневый свитер; только монитор (ноутбука нет)
-  'zhanna murzassova': { monitors: 2, outfit: 'спортивный костюм', skin: '#f7d6bd' },
-  'laura bolebieva': { skin: '#f7d6bd' },                                      // светлая кожа
+  'zhanna murzassova': { monitors: 2, outfit: 'спортивный костюм', skin: '#f7d6bd', length: 'средние' },
+  'laura bolebieva': { hair: 'коричневый', length: 'длинные', skin: '#f7d6bd' },                                     // светлая кожа
   'anuarbek': { skin: '#f7d6bd' },                                          // светлая кожа                                      // ноутбук и два монитора
   'arstan zhakupov': { hair: 'чёрный', length: 'короткие', skin: '#b9855a', tall: true, outfit: 'свитер на замке', laptop: true }, // высокий, смуглый, голубая рубашка и зелёный свитер на молнии, работает на ноутбуке
 };
