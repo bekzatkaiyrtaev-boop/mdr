@@ -9,7 +9,7 @@
 
 // ТЕСТ: пока true — в кабинете все сотрудники показаны за столами «в сети» (чтобы оценить внешний вид).
 // Когда внешность будет готова, поставьте false (или попросите меня) — тогда за столами сидят только те, кто реально в сети.
-let OFFICE_SHOW_ALL_ONLINE = true;
+let OFFICE_SHOW_ALL_ONLINE = false;
 
 let officePresence = {};          // id профиля -> { idle: bool }
 let officeChannel = null;
