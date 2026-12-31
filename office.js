@@ -604,7 +604,8 @@ function officePersonSvg(o){
 }
 
 // идущий человечек в полный рост (вид спереди) — вы, когда заходите в кабинет
-function officeWalkerSvg(o){
+// dy задан — фигурка встроена в рисунок стола (человек встал и танцует): поднята на dy, всё ниже передней кромки стола (y=97) обрезано
+function officeWalkerSvg(o, dy){
   const p = officeParts(o);
   const f = p.f;
   const sport = p.outfit === 'tracksuit', jump = p.outfit === 'jumpsuit';
@@ -612,8 +613,9 @@ function officeWalkerSvg(o){
   const legColor = (sport || jump) ? p.cloth : p.legs === 'jeans' ? '#3d5a8a' : p.legs === 'trousers' ? (f ? '#2b2433' : '#1f2742') : (p.outfit === 'hoodie' || p.outfit === 'tshirt' || p.outfit === 'sweater') ? '#3d5a8a' : o.lead ? (f ? '#2b2433' : '#1f2742') : f ? '#d9a98a' : '#374061'; // джинсы у повседневной одежды
   const seam = (x) => sport ? '<path d="M' + (x < 60 ? 48.8 : 71.2) + ' 80 V112" stroke="#8f96a3" stroke-width="1.8"/><path d="M' + (x < 60 ? 49.8 : 70.2) + ' 80 V112" stroke="#fff" stroke-width=".5"/><path d="M48 100 h11 M61 100 h11" stroke="rgba(0,0,0,.1)" stroke-width=".6"/>' : jump ? '<path d="M' + (x < 60 ? 48.8 : 71.2) + ' 80 V112" stroke="rgba(0,0,0,.14)" stroke-width=".6"/><path d="M48 101 h11 M61 101 h11" stroke="rgba(0,0,0,.12)" stroke-width=".6"/>' : p.legs === 'jeans' ? '<path d="M' + x + ' 80 V112" stroke="rgba(255,255,255,.2)" stroke-width=".5" stroke-dasharray="1.6 1.2"/>' : '';
   const skirt = f && !sport && !jump && (!p.legs || p.legs === 'skirt') ? '<path d="M44 76 H76 L82 100 H38 Z" fill="' + (o.lead ? '#3a2438' : p.cloth) + '"/><path d="M44 76 H76" stroke="rgba(0,0,0,.18)"/>' : '';
-  return '<svg viewBox="28 12 64 112" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + p.defs +
-    '<ellipse cx="60" cy="119" rx="20" ry="3.2" fill="#000" opacity=".3"/>' + officeBodyScaleOpen(p, 120) +
+  const nested = dy != null;
+  return (nested ? '<svg class="o-dancer" x="28" y="' + (-(dy + 20)) + '" width="64" height="' + (117 + dy) + '" viewBox="28 -20 64 ' + (117 + dy) + '">' : '<svg viewBox="28 12 64 112" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">') + p.defs +
+    (nested ? '' : '<ellipse cx="60" cy="119" rx="20" ry="3.2" fill="#000" opacity=".3"/>') + officeBodyScaleOpen(p, 120) +
     '<g class="w-leg a"><rect x="48" y="78" width="11" height="36" rx="4.5" fill="' + legColor + '"/><ellipse cx="53" cy="116" rx="8.4" ry="3.8" fill="' + shoe + '"/>' + seam(53.4) + '</g>' +
     '<g class="w-leg b"><rect x="61" y="78" width="11" height="36" rx="4.5" fill="' + legColor + '"/><ellipse cx="67" cy="116" rx="8.4" ry="3.8" fill="' + shoe + '"/>' + seam(66.6) + '</g>' +
     '<g class="w-body">' + p.back + p.neck + p.torso + p.collar + p.shade + p.strands + skirt + p.head +
@@ -661,7 +663,7 @@ function officeDeskItemSvg(seed, online){
 function officeDeskSvg(d){
   const status = d.status, lead = d.lead;
   const online = status === 'online', away = status === 'away';
-  const show = d.seated && !d.arriving;
+  const show = d.seated && !d.arriving && !d.dancing;
   const look = officeLookFor(d.name, d.email);
   const laptop = look.laptop, monitors = look.monitors;
   const seed = officeHash((d.name || '') + '|desk');
@@ -674,6 +676,8 @@ function officeDeskSvg(d){
       '<circle cx="60" cy="' + (lead ? 40 : 44) + '" r="1" fill="rgba(255,255,255,.14)"/><circle cx="60" cy="' + (lead ? 56 : 58) + '" r="1" fill="rgba(255,255,255,.14)"/>' +
       (lead ? '<rect x="38" y="62" width="6" height="16" rx="3" fill="#35294c"/><rect x="76" y="62" width="6" height="16" rx="3" fill="#35294c"/>' : '<rect x="39" y="66" width="5" height="12" rx="2.5" fill="#2f3548"/><rect x="76" y="66" width="5" height="12" rx="2.5" fill="#2f3548"/>');
   const person = show ? officePersonSvg({ gender: d.gender, name: d.name, email: d.email, lead, admin: d.admin, away, east: d.east }) : '';
+  const dancer = d.seated && !d.arriving && d.dancing && !d.table ? officeWalkerSvg({ gender: d.gender, name: d.name, email: d.email, lead, admin: d.admin, east: d.east }, 12) : '';
+  const notes = dancer ? '<g class="o-notes" fill="#ffd166" font-family="Arial,sans-serif"><text x="88" y="30">♪</text><text x="22" y="26">♫</text></g>' : '';
   const zzz = show && away ? '<g class="o-zzz" fill="#cfd6e8" font-family="Arial,sans-serif" font-weight="700"><text x="74" y="22" font-size="11">z</text><text x="82" y="13" font-size="9">z</text><text x="89" y="6" font-size="7">z</text></g>' : '';
   if (d.table){
     // длинный стол: широкая столешница на всю ширину ячейки (соседние места сливаются в один стол), на нём чашка с крышкой, блокнот
@@ -722,7 +726,7 @@ function officeDeskSvg(d){
   const leftStuff = monitors >= 2 ? '' : (lead ? '' : '<rect x="13" y="66" width="9" height="10" rx="1.5" fill="#e9ecf3"/><path d="M22 69 q4 1 0 5" fill="none" stroke="#e9ecf3" stroke-width="1.6"/><ellipse cx="17.5" cy="67.2" rx="3.6" ry="1" fill="#7a4e2d"/><ellipse cx="16" cy="66.8" rx="1.6" ry=".4" fill="rgba(255,255,255,.35)"/><path d="M14.2 69 V74" stroke="rgba(255,255,255,.6)" stroke-width=".8" stroke-linecap="round"/><rect x="13" y="71.6" width="9" height="1.4" fill="rgba(70,90,150,.35)"/>' + steam) + officeDeskItemSvg(seed, online);
   const defs = '<defs><linearGradient id="omScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b9cff"/><stop offset="1" stop-color="#3a72dd"/></linearGradient></defs>';
   return '<svg viewBox="0 0 120 104" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + defs +
-    rug + '<ellipse cx="60" cy="99" rx="50" ry="4.5" fill="#000" opacity=".25"/>' + chair + person + deskTop + cables + devices + flat + leftStuff + flag + zzz +
+    rug + '<ellipse cx="60" cy="99" rx="50" ry="4.5" fill="#000" opacity=".25"/>' + chair + person + dancer + deskTop + cables + devices + flat + leftStuff + flag + zzz + notes +
     '</svg>';
 }
 function officeDeskHtml(d){
@@ -730,8 +734,8 @@ function officeDeskHtml(d){
   const st = OFFICE_STATUS_TEXT[d.status];
   const title = d.name + ' — ' + st + (roleName ? ' · ' + roleName : '') + (d.guest ? ' (не из списка «Пользователи»)' : '') + (d.me ? ' · это вы' : '');
   const sex = d.gender === 'm' ? ' m' : d.gender === 'f' ? ' f' : '';
-  const dd = Object.assign({}, d, { arriving: !!(officeArriving && d.me) });
-  return '<div class="o-desk ' + d.status + (d.seated ? ' seated' : '') + (d.me ? ' me' : '') + (d.lead ? ' lead' : '') + sex + '" title="' + officeEsc(title) + '">' +
+  const key = officeDeskKey(d), dd = Object.assign({}, d, { arriving: !!(officeArriving && d.me), dancing: !!officeDancing[key] });
+  return '<div class="o-desk ' + d.status + (d.seated ? ' seated' : '') + (d.me ? ' me' : '') + (d.lead ? ' lead' : '') + (dd.dancing ? ' dancing' : '') + sex + '" data-who="' + officeEsc(key) + '" title="' + officeEsc(title) + '">' +
     officeDeskSvg(dd) +
     '<div class="o-name">' + (d.admin ? '★ ' : '') + officeEsc(d.name) + '</div>' +
     '<div class="o-sub"><span class="o-dot"></span>' + officeEsc(roleName ? roleName + ' · ' + st : st) + '</div>' +
@@ -875,10 +879,52 @@ let officeArrivalTimer = 0;
 let officeLastArrival = 0;
 const OFFICE_WALK_MS = 3400;
 
+// ---- клик по сотруднику: он встаёт и танцует; администратор отказывается ----
+const OFFICE_DANCE_MS = 7000;
+const officeDancing = {};   // ключ стола -> таймер конца танца
+function officeDeskKey(d){ return ((d && (d.email || d.name)) || '').trim().toLowerCase(); }
+function officeRedraw(){
+  const room = document.getElementById('officeRoom');
+  if (room && activeTab === 'office' && !officeArriving) room.innerHTML = officeRoomHtml();
+}
+function officeDance(key){
+  if (officeDancing[key]) return;
+  officeDancing[key] = setTimeout(() => { delete officeDancing[key]; officeRedraw(); }, OFFICE_DANCE_MS);
+  officeRedraw();
+}
+// облачко с репликой над столом (рисуется поверх комнаты и не пропадает при её перерисовке)
+function officeSay(el, text){
+  const stage = document.getElementById('officeStage'), layer = document.getElementById('officeWalkLayer');
+  if (!stage || !layer || !el.getBoundingClientRect) return;
+  layer.querySelectorAll('.o-bubble').forEach(b => b.remove());
+  const s = stage.getBoundingClientRect(), t = el.getBoundingClientRect(), half = 100;
+  const b = document.createElement('div');
+  b.className = 'o-bubble'; b.textContent = text;
+  b.style.left = Math.round(Math.max(half, Math.min(s.width - half, t.left + t.width / 2 - s.left))) + 'px';
+  b.style.top = Math.round(t.top - s.top + 22) + 'px';
+  layer.appendChild(b);
+  setTimeout(() => { if (b.parentNode) b.parentNode.removeChild(b); }, 2800);
+}
+function officeRefuse(el){
+  el.classList.add('refuse');
+  setTimeout(() => el.classList.remove('refuse'), 1400);
+  officeSay(el, 'Обломись, я не танцую)');
+}
+function officeOnRoomClick(e){
+  const el = e.target && e.target.closest ? e.target.closest('.o-desk.seated') : null;
+  if (!el || el.classList.contains('table')) return;
+  if (officeArriving && el.classList.contains('me')) return;
+  const key = el.getAttribute('data-who') || '';
+  const d = officeDesks().find(x => officeDeskKey(x) === key);
+  if (!d) return;
+  if (d.admin) officeRefuse(el); else officeDance(key);
+}
 function officeReducedMotion(){ return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 function bindOfficeEvents(){
   const soundBtn = document.getElementById('officeSoundBtn');
   if (soundBtn) soundBtn.onclick = () => officeSetSound(!officeSoundEnabled());
+  const roomEl = document.getElementById('officeRoom');
+  if (roomEl) roomEl.onclick = officeOnRoomClick;
   officeUpdateCount();
   officeTryArrival();
 }
@@ -1028,6 +1074,24 @@ function officeEnsureStyle(){
     '.o-walker .w-arm{transform-box:view-box;}',
     '.o-walker .w-arm.l{transform-origin:45px 58px;animation:oArmA .5s ease-in-out infinite alternate;}',
     '.o-walker .w-arm.r{transform-origin:75px 58px;animation:oArmB .5s ease-in-out infinite alternate;}',
+    '.o-desk.seated:not(.table){cursor:pointer;user-select:none;-webkit-user-select:none;}',
+    '.o-desk.dancing svg{overflow:visible;}',
+    '.o-dancer .w-body{transform-box:view-box;transform-origin:60px 80px;animation:oDBody .55s ease-in-out infinite alternate;}',
+    '.o-dancer .w-arm.l{transform-box:view-box;transform-origin:45px 58px;animation:oDArmL 1.1s ease-in-out infinite;}',
+    '.o-dancer .w-arm.r{transform-box:view-box;transform-origin:75px 58px;animation:oDArmR 1.1s ease-in-out infinite;}',
+    '.o-desk.dancing .o-dancer .o-head{transform-box:view-box;transform-origin:60px 48px;animation:oDHead 1.1s ease-in-out infinite;}',
+    '@keyframes oDHead{0%,100%{transform:rotate(9deg);}50%{transform:rotate(-9deg);}}',
+    '.o-notes text{font-size:12px;font-weight:700;animation:oNote 1.3s ease-in infinite;}',
+    '.o-notes text:nth-child(2){animation-delay:-.65s;}',
+    '.o-bubble{position:absolute;transform:translate(-50%,-100%);background:#fff;color:#1b2036;font-weight:700;font-size:13px;line-height:1.25;padding:7px 12px;border-radius:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.4);animation:oPop .22s ease-out;}',
+    '.o-bubble::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:#fff;transform:translateX(-50%) rotate(45deg);border-radius:0 0 3px 0;}',
+    '.o-desk.refuse .o-person .o-head{transform-origin:60px 48px;transform-box:view-box;animation:oShake .6s ease-in-out 2 !important;}',
+    '@keyframes oDBody{from{transform:translate(-3px,0) rotate(-7deg);}to{transform:translate(3px,-4px) rotate(7deg);}}',
+    '@keyframes oDArmL{0%,100%{transform:rotate(150deg);}50%{transform:rotate(35deg);}}',
+    '@keyframes oDArmR{0%,100%{transform:rotate(-35deg);}50%{transform:rotate(-150deg);}}',
+    '@keyframes oNote{0%{opacity:0;transform:translateY(6px);}25%{opacity:1;}100%{opacity:0;transform:translateY(-14px);}}',
+    '@keyframes oPop{from{opacity:0;transform:translate(-50%,-90%) scale(.85);}to{opacity:1;transform:translate(-50%,-100%) scale(1);}}',
+    '@keyframes oShake{0%,100%{transform:rotate(0);}20%{transform:rotate(-9deg);}40%{transform:rotate(9deg);}60%{transform:rotate(-7deg);}80%{transform:rotate(7deg);}}',
     '@keyframes oType{from{transform:translateY(0);}to{transform:translateY(-2.5px);}}',
     '@keyframes oNod{0%,100%{transform:rotate(0);}50%{transform:rotate(-2.5deg);}}',
     '@keyframes oScreen{0%{opacity:1;}60%{opacity:.55;}80%{opacity:1;}}',
@@ -1043,7 +1107,7 @@ function officeEnsureStyle(){
     '.office-legend .lg{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:#59607a;}',
     '.office-legend .lg.online{background:#22c55e;}.office-legend .lg.away{background:#f59e0b;}',
     '.office-legend .lg.m{background:#3b82f6;}.office-legend .lg.f{background:#ec4899;}.office-legend .lg.n{background:#8b93a7;}',
-    '@media (prefers-reduced-motion:reduce){.o-desk *,.o-walker *{animation:none !important;}}',
+    '@media (prefers-reduced-motion:reduce){.o-desk *,.o-walker *{animation:none !important;}.o-bubble{animation:none;}}',
     '@media print{.office,.office-wall,.office-legend,.office-stage{display:none;}}',
   ].join('\n');
   document.head.appendChild(st);
